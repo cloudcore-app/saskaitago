@@ -167,7 +167,7 @@ ipcMain.handle("workspace:save-pdf", async (event) => {
   const escapeHtml = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   const formatDate = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString("lt-LT") : "");
-  const statusNames = { issued: "Laukia apmokėjimo", paid: "Apmokėta", cancelled: "Atšaukta" };
+  const statusNames = { issued: "Laukia apmokėjimo", paid: "Apmokėta", cancelled: "Atšaukta", invoiced: "Įforminta" };
   const formatMoney = (value) => `${Number(value || 0).toLocaleString("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
   const invoices = Array.isArray(workspace.invoices) ? workspace.invoices : [];
   const clients = Array.isArray(workspace.clients) ? workspace.clients : [];

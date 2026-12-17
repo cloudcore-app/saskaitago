@@ -22,7 +22,10 @@ let apiQueue = Promise.resolve();
 const BUSINESS_TYPES = ["individual", "mb", "uab"];
 const VAT_STATUSES = ["none", "standard", "svs"];
 const INVOICE_TYPES = ["proforma", "vat", "credit"];
-const INVOICE_STATUSES = ["issued", "paid", "cancelled"];
+// "invoiced" belongs to a pro forma that was never paid and was replaced by a VAT invoice: the VAT invoice is now
+// what the buyer pays, so the pro forma is neither awaiting payment nor can it be marked paid (that would count
+// the same sale twice in the income journal). Only the server sets it.
+const INVOICE_STATUSES = ["issued", "paid", "cancelled", "invoiced"];
 const UI_LANGUAGES = ["lt", "en"];
 const UI_THEMES = ["light", "dark"];
 const SERIES_BY_TYPE = { proforma: "IS", credit: "KR" };
@@ -354,6 +357,9 @@ function createInvoice(data, input) {
 
   const advanceApplied = type === "vat" ? roundMoney(amount(input.advanceApplied || 0)) : 0;
   if (type === "vat" && advanceApplied > total + MONEY_EPSILON) throw httpError(400, "Avansas negali būti didesnis už sąskaitos sumą");
+  // An advance is money already received, so only a paid pro forma can be credited against the invoice.
+  if (related?.type === "proforma" && advanceApplied > 0 && related.status !== "paid")
+    throw httpError(400, `Išankstinė sąskaita ${related.number} neapmokėta, todėl avanso įskaityti negalima`);
   if (related?.type === "proforma") {
     const alreadyApplied = activeInvoices(data, (invoice) => invoice.type === "vat" && invoice.relatedInvoiceId === related.id).reduce(
       (sum, invoice) => sum + (invoice.advanceApplied || 0),
@@ -406,6 +412,40 @@ function createInvoice(data, input) {
     paidAt: "",
   };
   data.invoices.unshift(invoice);
+  // An unpaid pro forma is replaced by this invoice (see INVOICE_STATUSES).
+  if (related?.type === "proforma" && related.status === "issued") related.status = "invoiced";
+  return invoice;
+}
+
+// Rules for PATCH /api/invoices/:id/status. A paid document is corrected with a credit note, not cancelled, and a
+// cancelled VAT invoice gives its unpaid pro forma back so the money can still be asked for.
+function changeInvoiceStatus(data, invoice, input) {
+  if (!["issued", "paid", "cancelled"].includes(input.status)) throw httpError(400, "Neteisingas statusas");
+  if (invoice.status === "cancelled" && input.status !== "cancelled") throw httpError(400, "Atšauktos sąskaitos būsenos keisti negalima");
+  if (invoice.status === "invoiced")
+    throw httpError(400, "Išankstinė sąskaita jau pakeista PVM sąskaita faktūra – apmokėjimą žymėkite toje sąskaitoje");
+  if (input.status === "cancelled" && invoice.status !== "cancelled") {
+    if (invoice.status === "paid") throw httpError(400, "Apmokėtos sąskaitos atšaukti negalima – išrašykite kreditinę sąskaitą");
+    const dependent = activeInvoices(data, (item) => item.relatedInvoiceId === invoice.id);
+    if (dependent.length)
+      throw httpError(
+        400,
+        `Sąskaita susieta su ${dependent.map((item) => item.number).join(", ")} – pirmiausia atšaukite susietus dokumentus`,
+      );
+  }
+  let paidAt = "";
+  if (input.status === "paid") {
+    const todayValue = localToday();
+    paidAt = DATE_PATTERN.test(input.paidAt || "") ? input.paidAt : todayValue;
+    if (paidAt > todayValue) throw httpError(400, "Apmokėjimo data negali būti ateityje");
+  }
+  invoice.status = input.status;
+  invoice.paidAt = paidAt;
+  if (input.status === "cancelled" && invoice.type === "vat" && invoice.relatedInvoiceId) {
+    const proforma = data.invoices.find((item) => item.id === invoice.relatedInvoiceId);
+    const stillReplaced = activeInvoices(data, (item) => item.type === "vat" && item.relatedInvoiceId === proforma?.id).length;
+    if (proforma?.status === "invoiced" && !stillReplaced) proforma.status = "issued";
+  }
   return invoice;
 }
 
@@ -513,17 +553,7 @@ async function handleApi(req, res, url) {
   if (req.method === "PATCH" && statusMatch) {
     const invoice = data.invoices.find((item) => item.id === statusMatch[1]);
     if (!invoice) return json(res, 404, { error: "Sąskaita nerasta" });
-    const input = await readBody(req);
-    if (!INVOICE_STATUSES.includes(input.status)) throw httpError(400, "Neteisingas statusas");
-    if (invoice.status === "cancelled" && input.status !== "cancelled") throw httpError(400, "Atšauktos sąskaitos būsenos keisti negalima");
-    let paidAt = "";
-    if (input.status === "paid") {
-      const todayValue = localToday();
-      paidAt = DATE_PATTERN.test(input.paidAt || "") ? input.paidAt : todayValue;
-      if (paidAt > todayValue) throw httpError(400, "Apmokėjimo data negali būti ateityje");
-    }
-    invoice.status = input.status;
-    invoice.paidAt = paidAt;
+    changeInvoiceStatus(data, invoice, await readBody(req));
     await saveData(data);
     return json(res, 200, { invoice });
   }

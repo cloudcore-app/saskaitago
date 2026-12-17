@@ -112,6 +112,9 @@ test("applied advance cannot exceed the pro forma invoice", async () => {
     .invoice;
   const settle = (advanceApplied) =>
     api("/api/invoices", { method: "POST", body: invoice({ issueDate: "2026-05-02", relatedInvoiceId: proforma.id, advanceApplied }) });
+  // An advance is money received: not allowed before the pro forma is paid.
+  assert.equal((await settle(70)).status, 400);
+  await api(`/api/invoices/${proforma.id}/status`, { method: "PATCH", body: { status: "paid", paidAt: "2026-05-01" } });
   assert.equal((await settle(70)).status, 201);
   assert.equal((await settle(31)).status, 400);
 });
@@ -195,4 +198,41 @@ test("invoice page writes quantities the Lithuanian way and the firm name in cap
   const page = await fetch(`${base}/invoice/${created.body.invoice.id}`).then((response) => response.text());
   assert.match(page, /<td class="align-right">2,5<\/td>/);
   assert.match(page, /POWERED BY CLOUDCORE · cloudcore\.lt/);
+});
+
+test("an unpaid pro forma is replaced by its VAT invoice and comes back when that invoice is cancelled", async () => {
+  const proforma = (await api("/api/invoices", { method: "POST", body: invoice({ type: "proforma", issueDate: "2027-07-01" }) })).body
+    .invoice;
+  const final = (await api("/api/invoices", { method: "POST", body: invoice({ issueDate: "2027-07-02", relatedInvoiceId: proforma.id }) }))
+    .body.invoice;
+  const status = async (id) => (await api("/api/workspace")).body.invoices.find((item) => item.id === id).status;
+  assert.equal(await status(proforma.id), "invoiced");
+  // Neither paid nor cancelled while it stands replaced, so the sale cannot be counted twice.
+  const markPaid = await api(`/api/invoices/${proforma.id}/status`, { method: "PATCH", body: { status: "paid", paidAt: "2027-07-03" } });
+  assert.equal(markPaid.status, 400);
+  assert.equal((await api(`/api/invoices/${proforma.id}/status`, { method: "PATCH", body: { status: "invoiced" } })).status, 400);
+  assert.equal((await api(`/api/invoices/${final.id}/status`, { method: "PATCH", body: { status: "cancelled" } })).status, 200);
+  assert.equal(await status(proforma.id), "issued");
+});
+
+test("paid invoices and invoices with linked credit notes cannot be cancelled", async () => {
+  const sale = (await api("/api/invoices", { method: "POST", body: invoice({ issueDate: "2027-08-01" }) })).body.invoice;
+  const credit = (
+    await api("/api/invoices", {
+      method: "POST",
+      body: invoice({
+        type: "credit",
+        issueDate: "2027-08-02",
+        relatedInvoiceId: sale.id,
+        items: [{ description: "Grąžinimas", quantity: 1, unitPrice: 10, vatRate: 0 }],
+      }),
+    })
+  ).body.invoice;
+  assert.equal((await api(`/api/invoices/${sale.id}/status`, { method: "PATCH", body: { status: "cancelled" } })).status, 400);
+  assert.equal((await api(`/api/invoices/${credit.id}/status`, { method: "PATCH", body: { status: "cancelled" } })).status, 200);
+  assert.equal(
+    (await api(`/api/invoices/${sale.id}/status`, { method: "PATCH", body: { status: "paid", paidAt: "2026-12-01" } })).status,
+    200,
+  );
+  assert.equal((await api(`/api/invoices/${sale.id}/status`, { method: "PATCH", body: { status: "cancelled" } })).status, 400);
 });

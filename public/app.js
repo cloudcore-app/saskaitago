@@ -70,6 +70,22 @@ const ltPluralIndex = (n) => {
 const plural = (n, lt, en) => (preferences.language === "en" ? en[n === 1 ? 0 : 1] : lt[ltPluralIndex(n)]);
 const counted = (n, lt, en) => `${n} ${plural(n, lt, en)}`;
 // What the buyer actually pays: a VAT invoice issued after a pro forma has the advance already received.
+// The status a document shows. Only invoices the buyer pays can be overdue; a credit note is money to give back, and
+// "invoiced" is a pro forma replaced by its VAT invoice (see INVOICE_STATUSES in server.mjs).
+function statusView(invoice) {
+  const credit = invoice.type === "credit";
+  const key = !credit && invoice.status === "issued" && invoice.dueDate && invoice.dueDate < today() ? "overdue" : invoice.status;
+  const labels = credit
+    ? { issued: "Reikia grąžinti", paid: "Grąžinta", cancelled: "Atšaukta" }
+    : { issued: "Laukia apmokėjimo", paid: "Apmokėta", overdue: "Vėluoja", cancelled: "Atšaukta", invoiced: "Įforminta" };
+  return { key, label: labels[key] || key };
+}
+// A document can be cancelled while unpaid and while nothing issued later refers to it.
+const canCancel = (invoice) =>
+  invoice.status === "issued" && !state.invoices.some((item) => item.relatedInvoiceId === invoice.id && item.status !== "cancelled");
+async function refreshInvoices() {
+  state.invoices = (await api("/api/workspace")).invoices;
+}
 const amountDue = (invoice) => invoice.total - (invoice.type === "vat" ? invoice.advanceApplied || 0 : 0);
 // The same short document name on the dashboard and in the list; a VAT payer's invoice says so.
 const documentKind = (invoice) =>
@@ -774,7 +790,7 @@ function render() {
 function getVisibleInvoices() {
   const todayValue = today();
   return state.invoices.filter((invoice) => {
-    const effective = invoice.status === "issued" && invoice.dueDate && invoice.dueDate < todayValue ? "overdue" : invoice.status;
+    const effective = statusView(invoice).key;
     const matchesFilter = state.filter === "all" || effective === state.filter;
     const matchesType = state.typeFilter === "all" || invoice.type === state.typeFilter;
     const needle = state.search.trim().toLowerCase();
@@ -789,22 +805,20 @@ function renderDashboard() {
   const now = today(),
     month = now.slice(0, 7);
   const unpaid = invoices.filter((item) => item.status === "issued");
-  const overdue = unpaid.filter((item) => item.dueDate && item.dueDate < now);
+  const overdue = unpaid.filter((item) => statusView(item).key === "overdue");
   const paid = invoices.filter((item) => item.status === "paid");
   const monthInvoices = invoices.filter((item) => item.issueDate?.startsWith(month));
   const recent = [...invoices]
     .sort((a, b) => (b.issueDate || "").localeCompare(a.issueDate || "") || (b.createdAt || "").localeCompare(a.createdAt || ""))
     .slice(0, 5);
-  const statusNames = { issued: "Laukia apmokėjimo", paid: "Apmokėta", cancelled: "Atšaukta" };
-  const getStatus = (invoice) => (invoice.status === "issued" && invoice.dueDate && invoice.dueDate < now ? "overdue" : invoice.status);
   const isEmpty = invoices.length === 0;
   const startView = `<section class="dashboard-welcome"><div class="dashboard-welcome-copy"><span class="help-kicker">SASKAITAGO · DARBO VIETA</span><h2>Pradėkite dirbti</h2><p>Užpildykite įmonės duomenis, pridėkite klientą ir paruoškite pirmą dokumentą. Jūsų apžvalga atsiras čia.</p><div class="dashboard-quick-actions"><button class="primary-button" data-action="new-invoice">＋ Kurti sąskaitą</button><button class="secondary-button" data-action="new-client">Pridėti klientą</button></div></div><div class="dashboard-welcome-art">${uiIcon("document")}</div></section><div class="dashboard-setup-grid"><section class="dashboard-setup-card"><span>01</span><div><b>Įmonės informacija</b><p>Nurodykite rekvizitus, kurie bus spausdinami sąskaitose.</p><button class="dashboard-text-link" data-view="settings-company">Atidaryti nustatymus →</button></div></section><section class="dashboard-setup-card"><span>02</span><div><b>Klientų sąrašas</b><p>Išsaugokite pirkėjų duomenis, kad galėtumėte juos greitai pasirinkti.</p><button class="dashboard-text-link" data-action="new-client">Pridėti klientą →</button></div></section><section class="dashboard-setup-card"><span>03</span><div><b>Pirmas dokumentas</b><p>Sąskaitos, išankstinės ir kreditinės valdomos vienoje vietoje.</p><button class="dashboard-text-link" data-action="new-invoice">Sukurti sąskaitą →</button></div></section></div>`;
   const overview = `<div class="dashboard-stats"><article class="dashboard-stat"><span class="dashboard-stat-label">Neapmokėta</span><span class="dashboard-stat-icon amber">${uiIcon("wallet")}</span><b>${currency(unpaid.reduce((sum, item) => sum + amountDue(item), 0))}</b><small>${counted(unpaid.length, ["sąskaita", "sąskaitos", "sąskaitų"], ["invoice", "invoices"])} · ${overdue.length} ${preferences.language === "en" ? "overdue" : "vėluoja"}</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Apmokėta</span><span class="dashboard-stat-icon green">${uiIcon("check")}</span><b>${currency(paid.reduce((sum, item) => sum + amountDue(item), 0))}</b><small>${counted(paid.length, ["apmokėtas dokumentas", "apmokėti dokumentai", "apmokėtų dokumentų"], ["paid document", "paid documents"])}</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Šį mėnesį</span><span class="dashboard-stat-icon blue">${uiIcon("document")}</span><b>${monthInvoices.length}</b><small>${currency(monthInvoices.filter((item) => item.status !== "cancelled").reduce((sum, item) => sum + amountDue(item), 0))} dokumentų suma</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Klientai</span><span class="dashboard-stat-icon violet">${uiIcon("building")}</span><b>${state.clients.length}</b><small>Išsaugota klientų</small></article></div><div class="dashboard-section-head"><div><h2>Naujausi dokumentai</h2><p>Paskutiniai sukurti dokumentai ir jų būsenos.</p></div><button class="secondary-button" data-view="invoices">Visos sąskaitos</button></div>${
     recent.length
       ? `<div class="table-card dashboard-recent"><table class="invoice-table"><thead><tr><th>Dokumentas</th><th>Klientas</th><th>Išrašyta</th><th>Būsena</th><th>Suma</th><th class="view-column"></th></tr></thead><tbody>${recent
           .map((invoice) => {
-            const status = getStatus(invoice);
-            return `<tr><td><button class="number-link" data-action="print" data-id="${esc(invoice.id)}">${esc(invoice.number)}</button><div class="sub-line">${documentKind(invoice)}</div></td><td><div class="client-name">${esc(invoice.client?.name || "—")}</div></td><td class="date-cell">${date(invoice.issueDate)}</td><td><span class="status status-${status}">${status === "overdue" ? "Vėluoja" : statusNames[status] || status}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td class="view-column"><button class="tiny-button" data-action="print" data-id="${esc(invoice.id)}">Peržiūrėti</button></td></tr>`;
+            const status = statusView(invoice).key;
+            return `<tr><td><button class="number-link" data-action="print" data-id="${esc(invoice.id)}">${esc(invoice.number)}</button><div class="sub-line">${documentKind(invoice)}</div></td><td><div class="client-name">${esc(invoice.client?.name || "—")}</div></td><td class="date-cell">${date(invoice.issueDate)}</td><td><span class="status status-${status}">${statusView(invoice).label}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td class="view-column"><button class="tiny-button" data-action="print" data-id="${esc(invoice.id)}">Peržiūrėti</button></td></tr>`;
           })
           .join("")}</tbody></table></div>`
       : ""
@@ -1030,10 +1044,8 @@ function renderInvoices() {
   const pageItems = visible.slice((state.invoicePage - 1) * state.pageSize, state.invoicePage * state.pageSize);
   const rows = pageItems
     .map((invoice) => {
-      const overdue = invoice.status === "issued" && invoice.dueDate && invoice.dueDate < today();
-      const status = overdue ? "overdue" : invoice.status;
-      const label = { issued: "Laukia apmokėjimo", paid: "Apmokėta", overdue: "Vėluoja", cancelled: "Atšaukta" }[status] || status;
-      return `<tr><td><button class="number-link" data-action="print" data-id="${invoice.id}">${esc(invoice.number)}</button><div class="sub-line">${documentKind(invoice)}</div></td><td><div class="client-name">${esc(invoice.client.name)}</div><div class="sub-line">${esc(invoice.client.companyCode || invoice.client.email)}</div></td><td class="date-cell">${date(invoice.issueDate)}${invoice.dueDate ? `<div class="sub-line due-inline">${preferences.language === "en" ? "due" : "iki"} ${date(invoice.dueDate)}</div>` : ""}</td><td class="date-cell due-column">${date(invoice.dueDate)}</td><td><span class="status status-${status}">${label}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><div class="row-actions"><button class="tiny-button" data-action="print" data-id="${invoice.id}">PDF</button>${invoice.status === "issued" ? `<button class="tiny-button" data-action="paid" data-id="${invoice.id}">Apmokėta</button>` : ""}</div></td></tr>`;
+      const { key: status, label } = statusView(invoice);
+      return `<tr><td><button class="number-link" data-action="print" data-id="${invoice.id}">${esc(invoice.number)}</button><div class="sub-line">${documentKind(invoice)}</div></td><td><div class="client-name">${esc(invoice.client.name)}</div><div class="sub-line">${esc(invoice.client.companyCode || invoice.client.email)}</div></td><td class="date-cell">${date(invoice.issueDate)}${invoice.dueDate ? `<div class="sub-line due-inline">${preferences.language === "en" ? "due" : "iki"} ${date(invoice.dueDate)}</div>` : ""}</td><td class="date-cell due-column">${date(invoice.dueDate)}</td><td><span class="status status-${status}">${label}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><div class="row-actions"><button class="tiny-button" data-action="print" data-id="${invoice.id}">PDF</button>${invoice.status === "issued" ? `<button class="tiny-button" data-action="paid" data-id="${invoice.id}">${invoice.type === "credit" ? "Grąžinta" : "Apmokėta"}</button>` : ""}${canCancel(invoice) ? `<button class="tiny-button danger-button" data-action="cancel-invoice" data-id="${invoice.id}">Atšaukti</button>` : ""}</div></td></tr>`;
     })
     .join("");
   $("#content").innerHTML =
@@ -1395,7 +1407,7 @@ function openNewInvoice() {
     )
     .join("");
   const proformaOptions = state.invoices
-    .filter((invoice) => invoice.type === "proforma" && invoice.status !== "cancelled")
+    .filter((invoice) => invoice.type === "proforma" && (invoice.status === "issued" || invoice.status === "paid"))
     .map(
       (invoice) =>
         `<option value="${invoice.id}">${esc(invoice.number)} · ${esc(invoice.client.name)} · ${currency(invoice.total)}</option>`,
@@ -1903,7 +1915,8 @@ document.addEventListener("click", async (event) => {
         items,
       };
       const result = await api("/api/invoices", { method: "POST", body: JSON.stringify(payload) });
-      state.invoices.unshift(result.invoice);
+      // The server may have closed the pro forma this invoice replaces, so take all statuses from it.
+      await refreshInvoices();
       state.clients = [...new Map([result.invoice.client, ...state.clients].map((item) => [item.id, item])).values()];
       closeModal();
       render();
@@ -1920,11 +1933,12 @@ document.addEventListener("click", async (event) => {
     if (action === "paid") {
       const invoice = state.invoices.find((item) => item.id === target.dataset.id);
       if (!invoice) return;
+      const refund = invoice.type === "credit";
       modal(
-        "Pažymėti kaip apmokėtą",
+        refund ? "Pažymėti kaip grąžintą" : "Pažymėti kaip apmokėtą",
         `${esc(invoice.number)} · ${esc(invoice.client.name)} · ${currency(amountDue(invoice))}`,
-        `<form id="paidForm"><div class="field"><label>Apmokėjimo data</label><input name="paidAt" type="date" required value="${today()}" max="${today()}"><span class="hint">Data, kai pinigai gauti. Ji naudojama pajamų žurnale.</span></div></form>`,
-        `<button class="secondary-button" data-action="close">Atšaukti</button><button class="primary-button" data-action="confirm-paid" data-id="${esc(invoice.id)}">Pažymėti apmokėta</button>`,
+        `<form id="paidForm"><div class="field"><label>${refund ? "Grąžinimo data" : "Apmokėjimo data"}</label><input name="paidAt" type="date" required value="${today()}" max="${today()}"><span class="hint">${refund ? "Data, kai pinigai grąžinti pirkėjui. Ji naudojama pajamų žurnale." : "Data, kai pinigai gauti. Ji naudojama pajamų žurnale."}</span></div></form>`,
+        `<button class="secondary-button" data-action="close">Atšaukti</button><button class="primary-button" data-action="confirm-paid" data-id="${esc(invoice.id)}">${refund ? "Pažymėti grąžinta" : "Pažymėti apmokėta"}</button>`,
       );
       $("#paidForm input[name=paidAt]").focus();
       return;
@@ -1939,7 +1953,25 @@ document.addEventListener("click", async (event) => {
       closeModal();
       state.invoices = state.invoices.map((item) => (item.id === result.invoice.id ? result.invoice : item));
       render();
-      toast("Sąskaita pažymėta kaip apmokėta");
+      toast(result.invoice.type === "credit" ? "Kreditinė sąskaita pažymėta kaip grąžinta" : "Sąskaita pažymėta kaip apmokėta");
+      return;
+    }
+    if (action === "cancel-invoice") {
+      const invoice = state.invoices.find((item) => item.id === target.dataset.id);
+      if (!invoice) return;
+      const question =
+        preferences.language === "en"
+          ? `Cancel ${invoice.number}? The number stays in the list marked “Cancelled”; the document can no longer be paid or changed.`
+          : `Atšaukti ${invoice.number}? Numeris liks sąraše su būsena „Atšaukta“, dokumento nebebus galima apmokėti ar keisti.`;
+      if (!window.confirm(question)) return;
+      await api(`/api/invoices/${encodeURIComponent(invoice.id)}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "cancelled" }),
+      });
+      // Cancelling a VAT invoice can reopen its pro forma, so take the statuses from the server.
+      await refreshInvoices();
+      render();
+      toast(`Sąskaita ${invoice.number} atšaukta`);
     }
   } catch (error) {
     toast(friendlyError(error), "error");

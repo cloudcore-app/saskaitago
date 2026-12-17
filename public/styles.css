@@ -495,6 +495,11 @@ textarea:focus {
   color: #7d818b;
   background: #f1f2f4;
 }
+/* A pro forma replaced by its VAT invoice: settled, not money awaited. */
+.status-invoiced {
+  color: #3b54b8;
+  background: #eef1ff;
+}
 .row-actions {
   display: flex;
   justify-content: flex-end;

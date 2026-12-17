@@ -554,6 +554,25 @@
     ["Klientas ištrintas", "Client deleted"],
     ["Nustatymai išsaugoti", "Settings saved"],
     ["SaskaitaGO pradžia", "SaskaitaGO home"],
+    ["Reikia grąžinti", "Refund due"],
+    ["Grąžinta", "Refunded"],
+    ["Įforminta", "Invoiced"],
+    ["Pažymėti kaip grąžintą", "Mark as refunded"],
+    ["Grąžinimo data", "Refund date"],
+    [
+      "Data, kai pinigai grąžinti pirkėjui. Ji naudojama pajamų žurnale.",
+      "The date the money was returned to the buyer. It is used in the income journal.",
+    ],
+    ["Pažymėti grąžinta", "Mark refunded"],
+    ["Kreditinė sąskaita pažymėta kaip grąžinta", "Credit note marked as refunded"],
+    [
+      "Apmokėtos sąskaitos atšaukti negalima – išrašykite kreditinę sąskaitą",
+      "A paid invoice cannot be cancelled – issue a credit note instead",
+    ],
+    [
+      "Išankstinė sąskaita jau pakeista PVM sąskaita faktūra – apmokėjimą žymėkite toje sąskaitoje",
+      "This pro forma has been replaced by a VAT invoice – mark the payment on that invoice",
+    ],
     [
       "i.SAF failui reikia asmens kodo. Įrašykite jį įmonės nustatymuose.",
       "The i.SAF file needs your personal code. Enter it in the company settings.",
