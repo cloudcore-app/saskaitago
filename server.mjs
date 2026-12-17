@@ -345,10 +345,7 @@ function createInvoice(data, input) {
       0,
     );
     if (alreadyCredited - total > related.total + MONEY_EPSILON)
-      throw httpError(
-        400,
-        `Kredituojama suma viršija sąskaitos ${related.number} likutį (${roundMoney(related.total - alreadyCredited)} €)`,
-      );
+      throw httpError(400, `Kredituojama suma viršija sąskaitos ${related.number} likutį (${money(related.total - alreadyCredited)})`);
   } else if (type === "vat" && input.relatedInvoiceId) {
     related = data.invoices.find((invoice) => invoice.id === input.relatedInvoiceId);
     if (!related || related.type !== "proforma" || related.status === "cancelled")
@@ -363,10 +360,7 @@ function createInvoice(data, input) {
       0,
     );
     if (advanceApplied > related.total - alreadyApplied + MONEY_EPSILON)
-      throw httpError(
-        400,
-        `Avansas viršija išankstinės sąskaitos ${related.number} likutį (${roundMoney(related.total - alreadyApplied)} €)`,
-      );
+      throw httpError(400, `Avansas viršija išankstinės sąskaitos ${related.number} likutį (${money(related.total - alreadyApplied)})`);
   }
 
   const clientInput = input.client || {};
@@ -566,6 +560,11 @@ function escapeHtml(value = "") {
 function money(value) {
   return `${Number(value).toLocaleString("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
+// 2.5 is written 2,5 on a Lithuanian document, like the amounts next to it.
+function quantity(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toLocaleString("lt-LT", { maximumFractionDigits: 4, useGrouping: false }) : escapeHtml(value);
+}
 function date(value) {
   return value ? new Date(`${value}T00:00:00`).toLocaleDateString("lt-LT") : "—";
 }
@@ -601,7 +600,7 @@ async function printInvoice(res, id) {
   const items = invoice.items
     .map((item, index) => {
       const lineVat = item.vatAmount ?? (item.lineTotal * item.vatRate) / 100;
-      return `<tr><td class="index">${String(index + 1).padStart(2, "0")}</td><td><strong>${escapeHtml(item.description)}</strong></td><td class="align-right">${escapeHtml(item.quantity)}</td><td class="align-right">${money(item.unitPrice)}</td><td class="align-right">${escapeHtml(item.vatRate)}%</td><td class="align-right strong">${money(item.lineTotal + lineVat)}</td></tr>`;
+      return `<tr><td class="index">${String(index + 1).padStart(2, "0")}</td><td><strong>${escapeHtml(item.description)}</strong></td><td class="align-right">${quantity(item.quantity)}</td><td class="align-right">${money(item.unitPrice)}</td><td class="align-right">${escapeHtml(item.vatRate)}%</td><td class="align-right strong">${money(item.lineTotal + lineVat)}</td></tr>`;
     })
     .join("");
   const logo = logoSource
@@ -628,26 +627,32 @@ async function printInvoice(res, id) {
     : seller.activityNumber
       ? ` · Veiklos pažymos Nr. ${escapeHtml(seller.activityNumber)}`
       : "";
+  // The document itself is Lithuanian; only the toolbar above it follows the interface language.
+  const ui =
+    data.settings.uiLanguage === "en"
+      ? { language: "en", preview: "SaskaitaGO · PREVIEW", save: "Save PDF", print: "Print" }
+      : { language: "lt", preview: "SaskaitaGO · PERŽIŪRA", save: "Išsaugoti PDF", print: "Spausdinti" };
   const html = `<!doctype html>
 <html lang="lt">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(invoice.number)} · SaskaitaGO</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/invoice.css">
 <script src="/invoice.js" defer></script>
 </head>
-<body data-invoice-id="${escapeHtml(invoice.id)}" data-output-directory="${escapeHtml(data.settings.outputDirectory || "")}">
-<div class="toolbar"><span>SaskaitaGO · PERŽIŪRA</span><div class="invoice-actions"><span id="saveStatus" role="status"></span><button class="save-pdf-button" type="button">Išsaugoti PDF</button><button class="print-button" type="button">Spausdinti</button></div></div>
+<body data-invoice-id="${escapeHtml(invoice.id)}" data-ui-language="${ui.language}" data-output-directory="${escapeHtml(data.settings.outputDirectory || "")}">
+<div class="toolbar"><span>${ui.preview}</span><div class="invoice-actions"><span id="saveStatus" role="status"></span><button class="save-pdf-button" type="button">${ui.save}</button><button class="print-button" type="button">${ui.print}</button></div></div>
 <main class="sheet">
 <header class="masthead"><div class="seller-brand">${logo}<span>${escapeHtml(seller.company || "SaskaitaGO")}</span></div></header>
 <section class="title-row"><div><h1>${escapeHtml(invoice.documentTitle)}</h1><div class="invoice-number">Sąskaitos Nr. <b>${escapeHtml(invoice.number)}</b></div>${relation}</div><div class="date-box"><div class="date-entry">Išrašymo data<strong>${date(invoice.issueDate)}</strong></div>${invoice.dueDate ? `<div class="date-entry">Apmokėti iki<strong>${date(invoice.dueDate)}</strong></div>` : ""}</div></section>
 <section class="parties"><div><h2 class="party-label">Pardavėjas</h2><div class="party-name">${escapeHtml(seller.company)}</div>${partyDetails(seller)}</div><div><h2 class="party-label">Pirkėjas</h2><div class="party-name">${escapeHtml(invoice.client.name)}</div>${partyDetails(invoice.client)}</div></section>
 <table class="items"><thead><tr><th>#</th><th>Prekė arba paslauga</th><th class="align-right">Kiekis</th><th class="align-right">Kaina</th><th class="align-right">PVM</th><th class="align-right">Suma</th></tr></thead><tbody>${items}</tbody></table>
-<section class="lower"><div class="payment"><h2>BANKO REKVIZITAI</h2>${bankLines}<p><b>Mokėjimo paskirtis:</b> ${PAYMENT_PURPOSE[invoice.type]} ${escapeHtml(invoice.number)}</p></div><div class="totals"><div class="total-row"><span>Suma be PVM</span><b>${money(invoice.subtotal)}</b></div><div class="total-row"><span>PVM</span><b>${money(invoice.vatAmount)}</b></div>${advance}<div class="total-row grand"><span>${grandLabel}</span><b>${money(amountDue)}</b></div><div class="amount-words"><span>Suma žodžiais</span>${escapeHtml(amountInWords(amountDue))}</div></div></section>
+<section class="lower"><div class="payment"><h2>${bankLines ? "BANKO REKVIZITAI" : "MOKĖJIMO INFORMACIJA"}</h2>${bankLines}<p><b>Mokėjimo paskirtis:</b> ${PAYMENT_PURPOSE[invoice.type]} ${escapeHtml(invoice.number)}</p></div><div class="totals"><div class="total-row"><span>Suma be PVM</span><b>${money(invoice.subtotal)}</b></div><div class="total-row"><span>PVM</span><b>${money(invoice.vatAmount)}</b></div>${advance}<div class="total-row grand"><span>${grandLabel}</span><b>${money(amountDue)}</b></div><div class="amount-words"><span>Suma žodžiais</span>${escapeHtml(amountInWords(amountDue))}</div></div></section>
 ${invoice.zeroRateCode && ZERO_RATE_REASONS[invoice.zeroRateCode] ? `<section class="notes vat-basis"><h2>0 % PVM taikymo pagrindas</h2><div>${escapeHtml(ZERO_RATE_REASONS[invoice.zeroRateCode].label)}</div></section>` : ""}
 ${invoice.notes ? `<section class="notes"><h2>Papildoma informacija</h2><div>${escapeHtml(invoice.notes)}</div></section>` : ""}
-<footer class="footer"><span>${escapeHtml(seller.company || "SaskaitaGO")}${footerCode}</span><span>${escapeHtml(invoice.number)} · ${escapeHtml(seller.email)}</span><a class="powered-by-invoice" href="https://cloudcore.lt" target="_blank" rel="noopener noreferrer">POWERED BY CLOUDCORE.LT ↗</a></footer>
+<footer class="footer"><span>${escapeHtml(seller.company || "SaskaitaGO")}${footerCode}</span><span>${[invoice.number, seller.email].filter(Boolean).map(escapeHtml).join(" · ")}</span><a class="powered-by-invoice" href="https://cloudcore.lt" target="_blank" rel="noopener noreferrer">POWERED BY CLOUDCORE · cloudcore.lt</a></footer>
 </main>
 </body>
 </html>`;

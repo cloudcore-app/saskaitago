@@ -185,3 +185,14 @@ test("individual activity report returns the journal and the tax estimate", asyn
   assert.equal(report.body.estimate.year, 2026);
   assert.equal((await api("/api/reports/iv?year=abc")).status, 400);
 });
+
+test("invoice page writes quantities the Lithuanian way and the firm name in capitals", async () => {
+  const created = await api("/api/invoices", {
+    method: "POST",
+    body: invoice({ issueDate: "2027-03-01", items: [{ description: "Konsultacija", quantity: 2.5, unitPrice: 40, vatRate: 0 }] }),
+  });
+  assert.equal(created.status, 201);
+  const page = await fetch(`${base}/invoice/${created.body.invoice.id}`).then((response) => response.text());
+  assert.match(page, /<td class="align-right">2,5<\/td>/);
+  assert.match(page, /POWERED BY CLOUDCORE · cloudcore\.lt/);
+});

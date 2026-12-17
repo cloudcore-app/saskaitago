@@ -58,20 +58,21 @@ svg {
 }
 
 @media (max-width: 1050px) and (min-width: 761px) {
+  /* A little narrower sidebar and padding give the invoice table room for all its columns at 900px. */
   .app-shell {
-    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-columns: 200px minmax(0, 1fr);
   }
   .sidebar {
-    width: 210px;
+    width: 200px;
     padding-right: 12px;
     padding-left: 12px;
   }
   .content {
-    padding: 28px 22px 48px;
+    padding: 28px 16px 48px;
   }
   .topbar {
-    padding-right: 22px;
-    padding-left: 22px;
+    padding-right: 16px;
+    padding-left: 16px;
   }
   .stats {
     gap: 10px;
@@ -81,6 +82,40 @@ svg {
   }
   .client-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* The phone minimum widths above forced a sideways scroll in a desktop window where the tables fit once the
+     due date folds under the issue date (styles.css). */
+  .invoice-table,
+  .client-table {
+    min-width: 0;
+  }
+  /* Without the phone column the client name keeps whole words instead of breaking mid-word. */
+  .client-table th:nth-child(4),
+  .client-table td:nth-child(4) {
+    display: none;
+  }
+  .client-table th:nth-child(1),
+  .client-table td:nth-child(1) {
+    width: 27%;
+  }
+  /* Edit and Delete stack here (styles.css), so the column can give its spare width to the address. */
+  .client-table th:last-child,
+  .client-table td:last-child {
+    width: 104px;
+  }
+  .client-table td:nth-child(3) {
+    white-space: normal;
+  }
+  /* Next to a 245px tab column the settings form had about 400px, and the company and VAT code fields with
+     their lookup buttons were cut to a few characters. The tabs go above the form instead. */
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .settings-tabs {
+    position: static;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 6px;
   }
 }
 

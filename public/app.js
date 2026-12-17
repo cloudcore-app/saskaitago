@@ -53,7 +53,37 @@ const esc = (value = "") =>
   String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const currency = (value) =>
   `${Number(value || 0).toLocaleString(preferences.language === "en" ? "en-IE" : "lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-const date = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString(preferences.language === "en" ? "en-IE" : "lt-LT") : "—");
+// Two-digit day and month in English too: en-IE alone gives 28/9/2026 next to 14/12/2026 in the same column.
+const date = (value) =>
+  value
+    ? new Date(`${value}T00:00:00`).toLocaleDateString(
+        preferences.language === "en" ? "en-IE" : "lt-LT",
+        preferences.language === "en" ? { day: "2-digit", month: "2-digit", year: "numeric" } : undefined,
+      )
+    : "—";
+// Lithuanian nouns change with the number: 1 sąskaita, 2 sąskaitos, 10 sąskaitų (also 11–19 and 20, 30…).
+const ltPluralIndex = (n) => {
+  const units = Math.abs(n) % 10,
+    tens = Math.abs(n) % 100;
+  return units === 0 || (tens >= 11 && tens <= 19) ? 2 : units === 1 ? 0 : 1;
+};
+const plural = (n, lt, en) => (preferences.language === "en" ? en[n === 1 ? 0 : 1] : lt[ltPluralIndex(n)]);
+const counted = (n, lt, en) => `${n} ${plural(n, lt, en)}`;
+// What the buyer actually pays: a VAT invoice issued after a pro forma has the advance already received.
+const amountDue = (invoice) => invoice.total - (invoice.type === "vat" ? invoice.advanceApplied || 0 : 0);
+// The same short document name on the dashboard and in the list; a VAT payer's invoice says so.
+const documentKind = (invoice) =>
+  invoice.type === "proforma"
+    ? "Išankstinė"
+    : invoice.type === "credit"
+      ? "Kreditinė"
+      : invoice.documentTitle === "PVM sąskaita faktūra"
+        ? "PVM sąskaita faktūra"
+        : "Sąskaita faktūra";
+const listFooter = (from, to, total, lt, en) =>
+  preferences.language === "en"
+    ? `Showing ${from}–${to} of ${total} ${en[total === 1 ? 0 : 1]}`
+    : `Rodoma ${from}–${to} iš ${total} ${ltPluralIndex(total) === 0 ? lt[0] : lt[1]}`;
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -112,7 +142,8 @@ function spreadsheetXml(workspace) {
 }
 
 function friendlyError(error) {
-  const message = String(error?.message || "");
+  // Errors thrown in the Electron main process arrive as "Error invoking remote method 'x': Error: message".
+  const message = String(error?.message || "").replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, "");
   if (error?.name === "TypeError" || /failed to fetch|networkerror|fetch failed/i.test(message))
     return preferences.language === "en" ? "Could not connect to the local workspace." : "Nepavyko prisijungti prie vietinės darbo vietos.";
   return message || (preferences.language === "en" ? "The action could not be completed." : "Nepavyko atlikti veiksmo");
@@ -356,6 +387,14 @@ function drawDatePicker(focus) {
   const title = mode === "month" ? String(view.getFullYear()) : `${words.months[view.getMonth()]} ${view.getFullYear()}`;
   const todayValue = mode === "month" ? isoDay(now).slice(0, 7) : isoDay(now);
   panel.innerHTML = `<div class="date-picker-head"><button type="button" class="date-picker-nav" data-step="-1" aria-label="${words.previous}">‹</button><strong aria-live="polite">${title}</strong><button type="button" class="date-picker-nav" data-step="1" aria-label="${words.next}">›</button></div>${body}<div class="date-picker-foot"><button type="button" class="date-picker-today" ${inRange(todayValue) ? "" : "disabled"}>${mode === "month" ? words.thisMonth : words.today}</button></div>`;
+  // After ‹ › the focused day can fall outside the allowed range; keep one choosable cell reachable with Tab.
+  if (!panel.querySelector('[data-value][tabindex="0"]:not(:disabled)')) {
+    const first = panel.querySelector("[data-value]:not(:disabled):not(.outside)") || panel.querySelector("[data-value]:not(:disabled)");
+    if (first) {
+      first.tabIndex = 0;
+      datePicker.focus = first.dataset.value;
+    }
+  }
   if (focus) panel.querySelector(`[data-value="${datePicker.focus}"]:not(:disabled)`)?.focus({ preventScroll: true });
 }
 function setPickerValue(control, value) {
@@ -375,8 +414,12 @@ function openDatePicker(control) {
   panel.setAttribute("role", "dialog");
   panel.setAttribute("aria-label", control.mode === "month" ? pickerWords().chooseMonth : pickerWords().choose);
   document.body.append(panel);
-  const selected =
+  let selected =
     parsePickerValue(control.input.value, control.mode) || (control.mode === "month" ? isoDay(new Date()).slice(0, 7) : isoDay(new Date()));
+  // Open on a day that can be chosen, so the keyboard has somewhere to start.
+  const { min, max } = control.input;
+  if (max && selected > max.slice(0, selected.length)) selected = max.slice(0, selected.length);
+  if (min && selected < min.slice(0, selected.length)) selected = min.slice(0, selected.length);
   const [year, month] = selected.split("-").map(Number);
   datePicker = { panel, control, view: new Date(year, month - 1, 1), focus: selected };
   control.toggle.setAttribute("aria-expanded", "true");
@@ -429,16 +472,31 @@ function openDatePicker(control) {
       next = isoDay(target).slice(0, 7);
       datePicker.view = new Date(target.getFullYear(), 0, 1);
     } else {
-      const target =
-        event.key in moves
-          ? new Date(y, m - 1, d + moves[event.key])
-          : new Date(y, m - 1 + (event.key === "PageDown" ? 1 : -1), Math.min(d, 28));
+      let target;
+      if (event.key in moves) target = new Date(y, m - 1, d + moves[event.key]);
+      else {
+        // Same day next or previous month, or that month's last day (31 January → 28 or 29 February).
+        const monthIndex = m - 1 + (event.key === "PageDown" ? 1 : -1);
+        target = new Date(y, monthIndex, Math.min(d, new Date(y, monthIndex + 1, 0).getDate()));
+      }
       next = isoDay(target);
       datePicker.view = new Date(target.getFullYear(), target.getMonth(), 1);
     }
+    // Stop at the allowed range: a disabled day cannot take focus, and the keyboard would be left on <body>.
+    const { min, max } = control.input;
+    if (max && next > max.slice(0, next.length)) next = max.slice(0, next.length);
+    if (min && next < min.slice(0, next.length)) next = min.slice(0, next.length);
+    const [nextYear, nextMonth] = next.split("-").map(Number);
+    datePicker.view = control.mode === "month" ? new Date(nextYear, 0, 1) : new Date(nextYear, nextMonth - 1, 1);
     datePicker.focus = next;
     drawDatePicker(true);
   });
+}
+const pickerControls = new WeakMap();
+// Re-runs a date field's checks after its limits changed (the due date follows the issue date).
+function revalidateDate(input) {
+  pickerControls.get(input)?.check();
+  if (input.validity.valid) clearFieldError(input);
 }
 function enhanceDateInputs(root = document) {
   root.querySelectorAll('input[type="date"]:not([data-picker]), input[type="month"]:not([data-picker])').forEach((input) => {
@@ -449,7 +507,8 @@ function enhanceDateInputs(root = document) {
     input.autocomplete = "off";
     input.spellcheck = false;
     input.maxLength = mode === "month" ? 7 : 10;
-    input.placeholder = mode === "month" ? "MMMM-MM" : "MMMM-MM-DD";
+    const yearMark = preferences.language === "en" ? "YYYY" : "MMMM";
+    input.placeholder = mode === "month" ? `${yearMark}-MM` : `${yearMark}-MM-DD`;
     const wrapper = document.createElement("span");
     wrapper.className = "date-field";
     // Moving a focused element drops its focus (the paid dialog focuses its date right away), so give it back.
@@ -476,14 +535,20 @@ function enhanceDateInputs(root = document) {
       check() {
         const raw = input.value.trim();
         const value = raw ? parsePickerValue(raw, mode) : "";
+        // The message names the limit, so "too small" on a date becomes something the user can act on.
+        const min = value ? input.min.slice(0, value.length) : "",
+          max = value ? input.max.slice(0, value.length) : "";
         let message = "";
-        if (raw && !value) message = "Patikrinkite įvestą reikšmę.";
-        else if (value && input.min && value < input.min.slice(0, value.length)) message = "Reikšmė per maža.";
-        else if (value && input.max && value > input.max.slice(0, value.length)) message = "Reikšmė per didelė.";
+        if (raw && !value) message = mode === "month" ? "Įveskite mėnesį formatu MMMM-MM." : "Įveskite datą formatu MMMM-MM-DD.";
+        else if (value && min && value < min)
+          message = mode === "month" ? `Mėnuo negali būti ankstesnis už ${min}.` : `Data negali būti ankstesnė už ${min}.`;
+        else if (value && max && value > max)
+          message = mode === "month" ? `Mėnuo negali būti vėlesnis už ${max}.` : `Data negali būti vėlesnė už ${max}.`;
         input.setCustomValidity(message);
         return value;
       },
     };
+    pickerControls.set(input, control);
     toggle.addEventListener("click", () => (datePicker?.control === control ? closeDatePicker(true) : openDatePicker(control)));
     input.addEventListener("blur", () => {
       const value = control.check();
@@ -547,7 +612,10 @@ function enhanceSteppers(root = document) {
 document.addEventListener("click", (event) => {
   if (customSelectMenu && !customSelectMenu.contains(event.target) && !activeCustomSelect?.trigger.contains(event.target))
     closeCustomSelect();
-  if (datePicker && !datePicker.panel.contains(event.target) && !datePicker.control.toggle.contains(event.target)) closeDatePicker();
+  // The event path, not contains(): ‹ › redraw the calendar, so the clicked button is already detached here and
+  // the click would otherwise count as one outside the calendar and close it.
+  const path = event.composedPath();
+  if (datePicker && !path.includes(datePicker.panel) && !path.includes(datePicker.control.toggle)) closeDatePicker();
 });
 window.addEventListener("resize", () => closeDatePicker());
 window.addEventListener("scroll", (event) => !datePicker?.panel.contains(event.target) && positionDatePicker(), true);
@@ -582,17 +650,21 @@ document.addEventListener(
 window.addEventListener("resize", positionCustomSelectMenu);
 window.addEventListener("scroll", positionCustomSelectMenu, true);
 
+// The message is translated by the DOM observer when it is shown. Translating it here as well ran English text
+// through the translator twice ("Data exported" became "Date exported").
 function toast(message, type = "success") {
   const el = $("#toast");
   el.className = `toast toast-${type} visible`;
   el.setAttribute("role", type === "error" ? "alert" : "status");
-  el.innerHTML = `<span class="toast-icon" aria-hidden="true">${type === "error" ? "!" : "✓"}</span><span class="toast-message">${esc(window.saskaitaI18n?.translate(message, preferences.language) || message)}</span>`;
+  el.innerHTML = `<span class="toast-icon" aria-hidden="true">${type === "error" ? "!" : "✓"}</span><span class="toast-message">${esc(message)}</span>`;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => el.classList.remove("visible"), type === "error" ? 5000 : 3000);
 }
 function fieldErrorMessage(control) {
   const validity = control.validity;
   if (validity.valueMissing) return "Šį lauką būtina užpildyti.";
+  // Date fields set their own message (format or the allowed range) with setCustomValidity.
+  if (validity.customError) return control.validationMessage;
   if (validity.typeMismatch || validity.patternMismatch)
     return control.type === "email" ? "Įveskite galiojantį el. pašto adresą." : "Patikrinkite įvestą reikšmę.";
   if (validity.rangeUnderflow || validity.tooShort) return "Reikšmė per maža.";
@@ -622,7 +694,10 @@ function validateControls(container) {
       if (!message) {
         message = document.createElement("span");
         message.className = "field-error";
-        field.append(message);
+        // Right under the control, above any hint, so the error is read next to the value it is about.
+        const anchor = [...field.children].find((child) => child.contains(control));
+        if (anchor) anchor.after(message);
+        else field.append(message);
       }
       message.textContent = fieldErrorMessage(control);
     }
@@ -720,17 +795,16 @@ function renderDashboard() {
   const recent = [...invoices]
     .sort((a, b) => (b.issueDate || "").localeCompare(a.issueDate || "") || (b.createdAt || "").localeCompare(a.createdAt || ""))
     .slice(0, 5);
-  const typeNames = { proforma: "Išankstinė", vat: "PVM sąskaita", credit: "Kreditinė" };
   const statusNames = { issued: "Laukia apmokėjimo", paid: "Apmokėta", cancelled: "Atšaukta" };
   const getStatus = (invoice) => (invoice.status === "issued" && invoice.dueDate && invoice.dueDate < now ? "overdue" : invoice.status);
   const isEmpty = invoices.length === 0;
   const startView = `<section class="dashboard-welcome"><div class="dashboard-welcome-copy"><span class="help-kicker">SASKAITAGO · DARBO VIETA</span><h2>Pradėkite dirbti</h2><p>Užpildykite įmonės duomenis, pridėkite klientą ir paruoškite pirmą dokumentą. Jūsų apžvalga atsiras čia.</p><div class="dashboard-quick-actions"><button class="primary-button" data-action="new-invoice">＋ Kurti sąskaitą</button><button class="secondary-button" data-action="new-client">Pridėti klientą</button></div></div><div class="dashboard-welcome-art">${uiIcon("document")}</div></section><div class="dashboard-setup-grid"><section class="dashboard-setup-card"><span>01</span><div><b>Įmonės informacija</b><p>Nurodykite rekvizitus, kurie bus spausdinami sąskaitose.</p><button class="dashboard-text-link" data-view="settings-company">Atidaryti nustatymus →</button></div></section><section class="dashboard-setup-card"><span>02</span><div><b>Klientų sąrašas</b><p>Išsaugokite pirkėjų duomenis, kad galėtumėte juos greitai pasirinkti.</p><button class="dashboard-text-link" data-action="new-client">Pridėti klientą →</button></div></section><section class="dashboard-setup-card"><span>03</span><div><b>Pirmas dokumentas</b><p>Sąskaitos, išankstinės ir kreditinės valdomos vienoje vietoje.</p><button class="dashboard-text-link" data-action="new-invoice">Sukurti sąskaitą →</button></div></section></div>`;
-  const overview = `<div class="dashboard-stats"><article class="dashboard-stat"><span class="dashboard-stat-label">Neapmokėta</span><span class="dashboard-stat-icon amber">${uiIcon("wallet")}</span><b>${currency(unpaid.reduce((sum, item) => sum + item.total, 0))}</b><small>${unpaid.length} sąskaitos · ${overdue.length} vėluoja</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Apmokėta</span><span class="dashboard-stat-icon green">${uiIcon("check")}</span><b>${currency(paid.reduce((sum, item) => sum + item.total, 0))}</b><small>${paid.length} apmokėta dokumentų</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Šį mėnesį</span><span class="dashboard-stat-icon blue">${uiIcon("document")}</span><b>${monthInvoices.length}</b><small>${currency(monthInvoices.reduce((sum, item) => sum + item.total, 0))} dokumentų suma</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Klientai</span><span class="dashboard-stat-icon violet">${uiIcon("building")}</span><b>${state.clients.length}</b><small>Išsaugota klientų</small></article></div><div class="dashboard-section-head"><div><h2>Naujausi dokumentai</h2><p>Paskutiniai sukurti dokumentai ir jų būsenos.</p></div><button class="secondary-button" data-view="invoices">Visos sąskaitos</button></div>${
+  const overview = `<div class="dashboard-stats"><article class="dashboard-stat"><span class="dashboard-stat-label">Neapmokėta</span><span class="dashboard-stat-icon amber">${uiIcon("wallet")}</span><b>${currency(unpaid.reduce((sum, item) => sum + amountDue(item), 0))}</b><small>${counted(unpaid.length, ["sąskaita", "sąskaitos", "sąskaitų"], ["invoice", "invoices"])} · ${overdue.length} ${preferences.language === "en" ? "overdue" : "vėluoja"}</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Apmokėta</span><span class="dashboard-stat-icon green">${uiIcon("check")}</span><b>${currency(paid.reduce((sum, item) => sum + amountDue(item), 0))}</b><small>${counted(paid.length, ["apmokėtas dokumentas", "apmokėti dokumentai", "apmokėtų dokumentų"], ["paid document", "paid documents"])}</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Šį mėnesį</span><span class="dashboard-stat-icon blue">${uiIcon("document")}</span><b>${monthInvoices.length}</b><small>${currency(monthInvoices.filter((item) => item.status !== "cancelled").reduce((sum, item) => sum + amountDue(item), 0))} dokumentų suma</small></article><article class="dashboard-stat"><span class="dashboard-stat-label">Klientai</span><span class="dashboard-stat-icon violet">${uiIcon("building")}</span><b>${state.clients.length}</b><small>Išsaugota klientų</small></article></div><div class="dashboard-section-head"><div><h2>Naujausi dokumentai</h2><p>Paskutiniai sukurti dokumentai ir jų būsenos.</p></div><button class="secondary-button" data-view="invoices">Visos sąskaitos</button></div>${
     recent.length
-      ? `<div class="table-card dashboard-recent"><table class="invoice-table"><thead><tr><th>Dokumentas</th><th>Klientas</th><th>Data</th><th>Būsena</th><th>Suma</th><th></th></tr></thead><tbody>${recent
+      ? `<div class="table-card dashboard-recent"><table class="invoice-table"><thead><tr><th>Dokumentas</th><th>Klientas</th><th>Išrašyta</th><th>Būsena</th><th>Suma</th><th class="view-column"></th></tr></thead><tbody>${recent
           .map((invoice) => {
             const status = getStatus(invoice);
-            return `<tr><td><div class="client-name">${esc(invoice.number)}</div><div class="sub-line">${typeNames[invoice.type] || "Dokumentas"}</div></td><td>${esc(invoice.client?.name || "—")}</td><td class="date-cell">${date(invoice.issueDate)}</td><td><span class="status status-${status}">${status === "overdue" ? "Vėluoja" : statusNames[status] || status}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><button class="tiny-button" data-action="print" data-id="${esc(invoice.id)}">Peržiūrėti</button></td></tr>`;
+            return `<tr><td><button class="number-link" data-action="print" data-id="${esc(invoice.id)}">${esc(invoice.number)}</button><div class="sub-line">${documentKind(invoice)}</div></td><td><div class="client-name">${esc(invoice.client?.name || "—")}</div></td><td class="date-cell">${date(invoice.issueDate)}</td><td><span class="status status-${status}">${status === "overdue" ? "Vėluoja" : statusNames[status] || status}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td class="view-column"><button class="tiny-button" data-action="print" data-id="${esc(invoice.id)}">Peržiūrėti</button></td></tr>`;
           })
           .join("")}</tbody></table></div>`
       : ""
@@ -749,7 +823,8 @@ const monthEnd = (month) => {
   const [year, m] = month.split("-").map(Number);
   return `${month}-${String(new Date(year, m, 0).getDate()).padStart(2, "0")}`;
 };
-const percent = (value) => `${(value * 100).toLocaleString("lt-LT", { maximumFractionDigits: 2 })} %`;
+const numberLocale = () => (preferences.language === "en" ? "en-IE" : "lt-LT");
+const percent = (value) => `${(value * 100).toLocaleString(numberLocale(), { maximumFractionDigits: 2 })} %`;
 
 function renderReports() {
   $("#content").classList.add("content-wide");
@@ -846,16 +921,20 @@ async function loadIvReport() {
     const tile = (label, value, note = "", strong = false) =>
       `<div class="report-stat ${strong ? "strong" : ""}"><span>${label}</span><b>${value}</b>${note ? `<small>${note}</small>` : ""}</div>`;
     const stats = `<div class="report-stats wide">${[
-      tile("Pajamos be PVM", currency(estimate.income), `${journal.rows.length} įrašai žurnale`),
+      tile(
+        "Pajamos be PVM",
+        currency(estimate.income),
+        counted(journal.rows.length, ["įrašas žurnale", "įrašai žurnale", "įrašų žurnale"], ["journal entry", "journal entries"]),
+      ),
       tile("Atskaitomos išlaidos", currency(estimate.expenses), r.expenseMode === "flat" ? "30 % nuo pajamų" : "faktinės"),
       tile(
         "Apmokestinamosios pajamos",
         currency(estimate.taxable),
         estimate.contributionsDeducted ? `atskaityta VSD ir PSD ${currency(estimate.contributionsDeducted)}` : "",
       ),
-      tile("GPM", currency(estimate.gpm), `efektyvus tarifas ${estimate.effectiveGpmRate.toLocaleString("lt-LT")} %`),
+      tile("GPM", currency(estimate.gpm), `efektyvus tarifas ${estimate.effectiveGpmRate.toLocaleString(numberLocale())} %`),
       tile("VSD", currency(estimate.vsd), `${percent(estimate.vsdRate)} × ${currency(estimate.contributionBase)}`),
-      tile("PSD", currency(estimate.psd), estimate.psdMinimumApplied ? "taikoma minimali įmoka" : "6,98 %"),
+      tile("PSD", currency(estimate.psd), estimate.psdMinimumApplied ? "taikoma minimali įmoka" : percent(0.0698)),
       tile("Iš viso mokesčių", currency(estimate.total), "", true),
       tile("Lieka jums", currency(estimate.netIncome), "", true),
     ].join("")}</div>`;
@@ -880,7 +959,7 @@ async function loadIvReport() {
       )
       .join("");
     const table = rows
-      ? `<div class="table-card journal-table"><table class="invoice-table"><thead><tr><th>Eil. Nr.</th><th>Data</th><th>Dokumentas</th><th>Operacijos turinys</th><th>Pajamų suma</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="4">Iš viso</td><td class="amount-cell">${currency(journal.totals.income)}</td></tr></tfoot></table></div>`
+      ? `<div class="table-card journal-table"><table class="invoice-table"><thead><tr><th>Eil. Nr.</th><th>Apmokėjimo data</th><th>Dokumentas</th><th>Operacijos turinys</th><th>Pajamų suma</th></tr></thead><tbody>${rows}</tbody><tfoot><tr><td colspan="4">Iš viso</td><td class="amount-cell">${currency(journal.totals.income)}</td></tr></tfoot></table></div>`
       : `<p class="hint">${r.ivYear} m. apmokėtų sąskaitų nėra. Pajamos įrašomos į žurnalą, kai sąskaita pažymima kaip apmokėta.</p>`;
     box.innerHTML = `${stats}${notes.map((note) => `<p class="report-note">${esc(note)}</p>`).join("")}${chart}<div class="report-section-head"><h3>Pajamų ir išlaidų apskaitos žurnalas · ${esc(r.ivYear)}</h3><button class="secondary-button" type="button" data-action="download-journal" ${rows ? "" : "disabled"}>Atsisiųsti žurnalą (.xls)</button></div>${table}<p class="hint report-disclaimer">Skaičiavimas preliminarus ir skirtas planavimui. Galutinė suma nustatoma deklaracijoje GPM311 ir Sodros skaičiavimuose; pirmaisiais veiklos metais VSD gali būti netaikomos. Išlaidų stulpelius žurnale pildykite patys.</p>`;
   } catch (error) {
@@ -942,8 +1021,8 @@ function renderInvoices() {
   $("#content").classList.add("content-wide");
   const invoices = state.invoices;
   const visible = getVisibleInvoices();
-  const openTotal = invoices.filter((item) => item.status === "issued").reduce((sum, item) => sum + item.total, 0);
-  const paidTotal = invoices.filter((item) => item.status === "paid").reduce((sum, item) => sum + item.total, 0);
+  const openTotal = invoices.filter((item) => item.status === "issued").reduce((sum, item) => sum + amountDue(item), 0);
+  const paidTotal = invoices.filter((item) => item.status === "paid").reduce((sum, item) => sum + amountDue(item), 0);
   const monthStart = today().slice(0, 7);
   const monthCount = invoices.filter((item) => item.issueDate.startsWith(monthStart)).length;
   const pageCount = Math.max(1, Math.ceil(visible.length / state.pageSize));
@@ -954,13 +1033,12 @@ function renderInvoices() {
       const overdue = invoice.status === "issued" && invoice.dueDate && invoice.dueDate < today();
       const status = overdue ? "overdue" : invoice.status;
       const label = { issued: "Laukia apmokėjimo", paid: "Apmokėta", overdue: "Vėluoja", cancelled: "Atšaukta" }[status] || status;
-      const type = { proforma: "Išankstinė", vat: "Sąskaita faktūra", credit: "Kreditinė" }[invoice.type];
-      return `<tr><td><button class="number-link" data-action="print" data-id="${invoice.id}">${esc(invoice.number)}</button><div class="sub-line">${type}</div></td><td><div class="client-name">${esc(invoice.client.name)}</div><div class="sub-line">${esc(invoice.client.companyCode || invoice.client.email)}</div></td><td class="date-cell">${date(invoice.issueDate)}</td><td class="date-cell">${date(invoice.dueDate)}</td><td><span class="status status-${status}">${label}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><div class="row-actions"><button class="tiny-button" data-action="print" data-id="${invoice.id}">PDF</button>${invoice.status === "issued" ? `<button class="tiny-button" data-action="paid" data-id="${invoice.id}">Apmokėta</button>` : ""}</div></td></tr>`;
+      return `<tr><td><button class="number-link" data-action="print" data-id="${invoice.id}">${esc(invoice.number)}</button><div class="sub-line">${documentKind(invoice)}</div></td><td><div class="client-name">${esc(invoice.client.name)}</div><div class="sub-line">${esc(invoice.client.companyCode || invoice.client.email)}</div></td><td class="date-cell">${date(invoice.issueDate)}${invoice.dueDate ? `<div class="sub-line due-inline">${preferences.language === "en" ? "due" : "iki"} ${date(invoice.dueDate)}</div>` : ""}</td><td class="date-cell due-column">${date(invoice.dueDate)}</td><td><span class="status status-${status}">${label}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><div class="row-actions"><button class="tiny-button" data-action="print" data-id="${invoice.id}">PDF</button>${invoice.status === "issued" ? `<button class="tiny-button" data-action="paid" data-id="${invoice.id}">Apmokėta</button>` : ""}</div></td></tr>`;
     })
     .join("");
   $("#content").innerHTML =
     `<div class="page-head"><div><div class="eyebrow">SaskaitaGO · DARBO VIETA</div><h1>Sąskaitos</h1><p>Visi jūsų įmonės pardavimo dokumentai vienoje vietoje.</p></div><button class="primary-button" data-action="new-invoice"><span class="button-icon">＋</span> Nauja sąskaita</button></div>
-    <div class="stats"><div class="stat-card blue"><div class="stat-top">Laukia apmokėjimo<span class="stat-icon">◷</span></div><div class="stat-value">${currency(openTotal)}</div><div class="stat-foot">${invoices.filter((i) => i.status === "issued").length} neapmokėtos sąskaitos</div></div><div class="stat-card"><div class="stat-top">Apmokėta iš viso<span class="stat-icon">✓</span></div><div class="stat-value">${currency(paidTotal)}</div><div class="stat-foot">${invoices.filter((i) => i.status === "paid").length} apmokėtos sąskaitos</div></div><div class="stat-card orange"><div class="stat-top">Šį mėnesį išrašyta<span class="stat-icon">▤</span></div><div class="stat-value">${monthCount}</div><div class="stat-foot">dokumentai ${new Date().toLocaleDateString(preferences.language === "en" ? "en-IE" : "lt-LT", { month: "long", year: "numeric" })}</div></div></div>
+    <div class="stats"><div class="stat-card blue"><div class="stat-top">Laukia apmokėjimo<span class="stat-icon">◷</span></div><div class="stat-value">${currency(openTotal)}</div><div class="stat-foot">${counted(invoices.filter((i) => i.status === "issued").length, ["neapmokėta sąskaita", "neapmokėtos sąskaitos", "neapmokėtų sąskaitų"], ["unpaid invoice", "unpaid invoices"])}</div></div><div class="stat-card"><div class="stat-top">Apmokėta iš viso<span class="stat-icon">✓</span></div><div class="stat-value">${currency(paidTotal)}</div><div class="stat-foot">${counted(invoices.filter((i) => i.status === "paid").length, ["apmokėta sąskaita", "apmokėtos sąskaitos", "apmokėtų sąskaitų"], ["paid invoice", "paid invoices"])}</div></div><div class="stat-card orange"><div class="stat-top">Šį mėnesį išrašyta<span class="stat-icon">▤</span></div><div class="stat-value">${monthCount}</div><div class="stat-foot">${plural(monthCount, ["dokumentas", "dokumentai", "dokumentų"], ["document", "documents"])} · ${new Date().toLocaleDateString(preferences.language === "en" ? "en-IE" : "lt-LT", { month: "long", year: "numeric" })}</div></div></div>
     <div class="toolbar invoice-toolbar"><div class="tabs">${[
       ["all", "Visos"],
       ["issued", "Laukia apmokėjimo"],
@@ -971,7 +1049,7 @@ function renderInvoices() {
       .join(
         "",
       )}</div><div class="list-tools"><label class="filter-label">Dokumento tipas<select id="invoiceTypeFilter"><option value="all" ${state.typeFilter === "all" ? "selected" : ""}>Visi tipai</option><option value="proforma" ${state.typeFilter === "proforma" ? "selected" : ""}>Išankstinės</option><option value="vat" ${state.typeFilter === "vat" ? "selected" : ""}>PVM sąskaitos</option><option value="credit" ${state.typeFilter === "credit" ? "selected" : ""}>Kreditinės</option></select></label><input class="search" id="searchInput" placeholder="Numeris arba klientas…" value="${esc(state.search)}"></div></div>
-    <div class="table-card">${rows ? `<table class="invoice-table"><thead><tr><th>Sąskaita</th><th>Klientas</th><th>Išrašyta</th><th>Apmokėti iki</th><th>Statusas</th><th>Suma</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="table-footer"><span>Rodoma ${visible.length ? (state.invoicePage - 1) * state.pageSize + 1 : 0}–${Math.min(state.invoicePage * state.pageSize, visible.length)} iš ${visible.length} dokumentų</span><span>Valiuta · EUR</span>${paginationMarkup(state.invoicePage, pageCount, "invoice-page")}</div>` : `<div class="empty-state"><div class="empty-icon">▤</div><h3>${invoices.length ? "Sąskaitų nerasta" : "Jūsų pirmoji sąskaita laukia"}</h3><p>${invoices.length ? "Pakeiskite paieškos frazę arba pasirinkite kitą filtrą." : "Sukurkite sąskaitą klientui. Numeracija, sumos ir PVM bus apskaičiuoti automatiškai."}</p>${invoices.length ? "" : `<button class="primary-button" data-action="new-invoice">＋ Kurti pirmą sąskaitą</button>`}</div>`}</div>`;
+    <div class="table-card">${rows ? `<table class="invoice-table"><thead><tr><th>Sąskaita</th><th>Klientas</th><th>Išrašyta</th><th class="due-column">Apmokėti iki</th><th>Statusas</th><th>Suma</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="table-footer"><span>${listFooter(visible.length ? (state.invoicePage - 1) * state.pageSize + 1 : 0, Math.min(state.invoicePage * state.pageSize, visible.length), visible.length, ["dokumento", "dokumentų"], ["document", "documents"])}</span><span>Valiuta · EUR</span>${paginationMarkup(state.invoicePage, pageCount, "invoice-page")}</div>` : `<div class="empty-state"><div class="empty-icon">▤</div><h3>${invoices.length ? "Sąskaitų nerasta" : "Jūsų pirmoji sąskaita laukia"}</h3><p>${invoices.length ? "Pakeiskite paieškos frazę arba pasirinkite kitą filtrą." : "Sukurkite sąskaitą klientui. Numeracija, sumos ir PVM bus apskaičiuoti automatiškai."}</p>${invoices.length ? "" : `<button class="primary-button" data-action="new-invoice">＋ Kurti pirmą sąskaitą</button>`}</div>`}</div>`;
   enhanceSelects($("#content"));
   $("#searchInput")?.addEventListener("input", (event) => {
     state.search = event.target.value;
@@ -1016,7 +1094,7 @@ function renderClients() {
     )
     .join("");
   $("#content").innerHTML =
-    `<div class="page-head"><div><div class="eyebrow">SaskaitaGO · DARBO VIETA</div><h1>Klientai</h1><p>Klientų duomenys išsaugomi tik šiame kompiuteryje.</p></div><button class="primary-button" data-action="new-client">＋ Pridėti klientą</button></div>${state.clients.length ? `<div class="toolbar client-toolbar"><span class="client-count">Klientai · ${filtered.length}</span><div class="list-tools"><input class="search" id="clientSearchInput" placeholder="Pavadinimas, kodas, el. paštas…" value="${esc(state.clientSearch)}"></div></div><div class="table-card"><table class="invoice-table client-table"><thead><tr><th>Klientas</th><th>PVM kodas</th><th>El. paštas</th><th>Telefonas</th><th>Adresas</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty-inline">Pagal paiešką klientų nerasta.</td></tr>`}</tbody></table><div class="table-footer"><span>Rodoma ${filtered.length ? (state.clientPage - 1) * state.pageSize + 1 : 0}–${Math.min(state.clientPage * state.pageSize, filtered.length)} iš ${filtered.length} klientų</span>${paginationMarkup(state.clientPage, pageCount, "client-page")}</div></div>` : `<div class="table-card empty-state"><div class="empty-icon">♧</div><h3>Klientų sąrašas tuščias</h3><p>Klientas bus įtrauktas automatiškai, kai išrašysite pirmą sąskaitą.</p><button class="secondary-button" data-action="new-client">Pridėti klientą</button></div>`}`;
+    `<div class="page-head"><div><div class="eyebrow">SaskaitaGO · DARBO VIETA</div><h1>Klientai</h1><p>Klientų duomenys išsaugomi tik šiame kompiuteryje.</p></div><button class="primary-button" data-action="new-client">＋ Pridėti klientą</button></div>${state.clients.length ? `<div class="toolbar client-toolbar"><span class="client-count">Klientai · ${filtered.length}</span><div class="list-tools"><input class="search" id="clientSearchInput" placeholder="Pavadinimas, kodas, el. paštas…" value="${esc(state.clientSearch)}"></div></div><div class="table-card"><table class="invoice-table client-table"><thead><tr><th>Klientas</th><th>PVM kodas</th><th>El. paštas</th><th>Telefonas</th><th>Adresas</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty-inline">Pagal paiešką klientų nerasta.</td></tr>`}</tbody></table><div class="table-footer"><span>${listFooter(filtered.length ? (state.clientPage - 1) * state.pageSize + 1 : 0, Math.min(state.clientPage * state.pageSize, filtered.length), filtered.length, ["kliento", "klientų"], ["client", "clients"])}</span>${paginationMarkup(state.clientPage, pageCount, "client-page")}</div></div>` : `<div class="table-card empty-state"><div class="empty-icon">♧</div><h3>Klientų sąrašas tuščias</h3><p>Klientas bus įtrauktas automatiškai, kai išrašysite pirmą sąskaitą.</p><button class="secondary-button" data-action="new-client">Pridėti klientą</button></div>`}`;
   $("#clientSearchInput")?.addEventListener("input", (event) => {
     state.clientSearch = event.target.value;
     state.clientPage = 1;
@@ -1033,6 +1111,9 @@ function modal(title, subtitle, body, footer = "", wide = false, headerExtra = "
     `<div class="modal-backdrop" data-action="backdrop"><section class="modal ${wide ? "wide" : ""} ${headerExtra ? "invoice-modal" : ""}" role="dialog" aria-modal="true"><header class="modal-head"><div><h2>${title}</h2>${subtitle ? `<p>${subtitle}</p>` : ""}</div><button class="close-button" data-action="close">×</button></header>${headerExtra}<div class="modal-body">${body}</div>${footer ? `<footer class="modal-foot">${footer}</footer>` : ""}</section></div>`;
 }
 function closeModal() {
+  // The calendar and select menus live on <body>, so they would outlive the dialog they belong to.
+  closeDatePicker();
+  closeCustomSelect();
   $("#modalRoot").innerHTML = "";
 }
 
@@ -1300,20 +1381,21 @@ function itemRow(item = {}) {
     vat = item.vatRate ?? (isVatRegistered() ? 21 : 0);
   // From 2026 the 9 % rate is gone (moved to 12 %, 5 % or 21 %).
   const rates = isVatRegistered() ? [21, 12, 5, 0] : [0];
-  return `<div class="item-row"><input name="description" placeholder="Paslaugos arba prekės pavadinimas" value="${esc(item.description)}" required><input name="quantity" type="number" min="0.01" step="0.01" value="${qty}" aria-label="Kiekis"><input name="unitPrice" type="number" min="0" step="0.01" value="${price}" placeholder="0,00" aria-label="Vieneto kaina"><select name="vatRate" aria-label="PVM tarifas">${rates.map((rate) => `<option value="${rate}" ${Number(vat) === rate ? "selected" : ""}>${rate}%</option>`).join("")}</select><span class="line-total">—</span><button class="remove-item" type="button" data-action="remove-item" title="Pašalinti">×</button></div>`;
+  return `<div class="item-row"><input name="description" placeholder="Paslaugos arba prekės pavadinimas" value="${esc(item.description)}" required><input name="quantity" type="number" min="0.01" step="0.01" value="${qty}" aria-label="Kiekis"><input name="unitPrice" type="number" min="0" step="0.01" value="${price}" placeholder="${preferences.language === "en" ? "0.00" : "0,00"}" aria-label="Vieneto kaina"><select name="vatRate" aria-label="PVM tarifas">${rates.map((rate) => `<option value="${rate}" ${Number(vat) === rate ? "selected" : ""}>${rate}%</option>`).join("")}</select><span class="line-total">—</span><button class="remove-item" type="button" data-action="remove-item" title="Pašalinti">×</button></div>`;
 }
 
 function openNewInvoice() {
   const clientOptions = state.clients.map((client) => `<option value="${client.id}">${esc(client.name)}</option>`).join("");
+  // Cancelled documents cannot be credited or settled against; the server would refuse them.
   const vatOptions = state.invoices
-    .filter((invoice) => invoice.type === "vat")
+    .filter((invoice) => invoice.type === "vat" && invoice.status !== "cancelled")
     .map(
       (invoice) =>
         `<option value="${invoice.id}">${esc(invoice.number)} · ${esc(invoice.client.name)} · ${currency(invoice.total)}</option>`,
     )
     .join("");
   const proformaOptions = state.invoices
-    .filter((invoice) => invoice.type === "proforma")
+    .filter((invoice) => invoice.type === "proforma" && invoice.status !== "cancelled")
     .map(
       (invoice) =>
         `<option value="${invoice.id}">${esc(invoice.number)} · ${esc(invoice.client.name)} · ${currency(invoice.total)}</option>`,
@@ -1345,16 +1427,49 @@ function openNewInvoice() {
   form.addEventListener("change", updateInvoicePreview);
   form.elements.issueDate.addEventListener("change", () => {
     const dueDate = form.elements.dueDate;
+    const issueDate = parsePickerValue(form.elements.issueDate.value, "date");
     // Only a complete date moves the due date; a half-typed one would give "NaN-NaN-NaN".
-    if (dueDate.dataset.userEdited !== "true" && parsePickerValue(form.elements.issueDate.value, "date"))
-      dueDate.value = addDays(form.elements.issueDate.value, Number(state.settings.paymentTermDays ?? 14));
+    if (!issueDate) return;
+    if (dueDate.dataset.userEdited !== "true") dueDate.value = addDays(issueDate, Number(state.settings.paymentTermDays ?? 14));
+    // A due date before the issue date is a typing mistake; the date field reports it like its other limits.
+    dueDate.min = issueDate;
+    revalidateDate(dueDate);
   });
+  form.elements.dueDate.min = form.elements.issueDate.value;
   form.elements.dueDate.addEventListener("input", () => {
     form.elements.dueDate.dataset.userEdited = "true";
   });
   $("#savedClient").addEventListener("change", updateInvoicePreview);
   form.elements.zeroRateCode.addEventListener("input", () => {
     $("#zeroRateField").dataset.userChosen = "true";
+  });
+  // Choosing the invoice to credit or the pro forma to settle fills in its buyer (and the paid advance), so the
+  // pair cannot end up with different clients by accident.
+  const fillFromRelated = (related) => {
+    if (!related) return;
+    const clientSelect = $("#savedClient");
+    if (!clientSelect.value && !$("#invoiceClientPicker").hidden && state.clients.some((client) => client.id === related.client?.id)) {
+      clientSelect.value = related.client.id;
+      clientSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  };
+  form.elements.relatedInvoiceId.addEventListener("change", (event) =>
+    fillFromRelated(state.invoices.find((invoice) => invoice.id === event.target.value)),
+  );
+  form.elements.proformaInvoiceId.addEventListener("change", (event) => {
+    const proforma = state.invoices.find((invoice) => invoice.id === event.target.value);
+    fillFromRelated(proforma);
+    const advance = form.elements.advanceApplied;
+    // An advance filled in here for another pro forma (and not changed since) goes with it; a typed one stays.
+    if (advance.dataset.filled && advance.value === advance.dataset.filled) advance.value = "0";
+    delete advance.dataset.filled;
+    if (proforma && Number(advance.value) <= 0 && proforma.status === "paid") {
+      const applied = state.invoices
+        .filter((invoice) => invoice.type === "vat" && invoice.status !== "cancelled" && invoice.relatedInvoiceId === proforma.id)
+        .reduce((sum, invoice) => sum + (invoice.advanceApplied || 0), 0);
+      const remaining = Math.round((proforma.total - applied) * 100) / 100;
+      if (remaining > 0) advance.value = advance.dataset.filled = remaining.toFixed(2);
+    }
   });
   updateInvoicePreview();
 }
@@ -1551,6 +1666,8 @@ document.addEventListener("click", async (event) => {
     }
     if (action === "lookup-company" || action === "check-vat") return await runLookup(target, action);
     if (action === "download-isaf") {
+      // A wrong or half-typed month is not saved, so the file would silently be for the last valid one.
+      if (!validateControls(target.closest(".report-controls"))) return;
       const report = await fetchIsaf();
       downloadExport(report.xml, "application/xml;charset=utf-8", report.filename);
       toast(report.warnings.length ? "i.SAF failas atsisiųstas – peržiūrėkite įspėjimus" : "i.SAF failas atsisiųstas");
@@ -1583,7 +1700,11 @@ document.addEventListener("click", async (event) => {
     if (action === "delete-client") {
       const client = state.clients.find((item) => item.id === target.dataset.id);
       if (!client) return;
-      if (!window.confirm(`Ištrinti klientą „${client.name}“? Jau išrašytos sąskaitos nebus pakeistos.`)) return;
+      const question =
+        preferences.language === "en"
+          ? `Delete the client “${client.name}”? Invoices already issued will not change.`
+          : `Ištrinti klientą „${client.name}“? Jau išrašytos sąskaitos nebus pakeistos.`;
+      if (!window.confirm(question)) return;
       await api(`/api/clients/${encodeURIComponent(client.id)}`, { method: "DELETE" });
       state.clients = state.clients.filter((item) => item.id !== client.id);
       render();
@@ -1701,15 +1822,22 @@ document.addEventListener("click", async (event) => {
         if (!file) return;
         try {
           const backup = JSON.parse(await file.text());
-          const summary = `${backup.invoices?.length ?? 0} sąskaitos, ${backup.clients?.length ?? 0} klientai`;
-          if (
-            !window.confirm(
-              `Atkurti duomenis iš „${file.name}“ (${summary})? Dabartiniai duomenys bus pakeisti; jų kopija liks duomenų aplanke.`,
-            )
-          )
-            return;
+          const invoiceCount = Array.isArray(backup.invoices) ? backup.invoices.length : 0,
+            clientCount = Array.isArray(backup.clients) ? backup.clients.length : 0;
+          const summary = `${counted(invoiceCount, ["sąskaita", "sąskaitos", "sąskaitų"], ["invoice", "invoices"])}, ${counted(clientCount, ["klientas", "klientai", "klientų"], ["client", "clients"])}`;
+          const question =
+            preferences.language === "en"
+              ? `Restore data from “${file.name}” (${summary})? The current data will be replaced; a copy stays in the data folder.`
+              : `Atkurti duomenis iš „${file.name}“ (${summary})? Dabartiniai duomenys bus pakeisti; jų kopija liks duomenų aplanke.`;
+          if (!window.confirm(question)) return;
           const workspace = await api("/api/import", { method: "POST", body: JSON.stringify(backup) });
           Object.assign(state, workspace);
+          // The restored settings carry their own language and theme, as on a fresh start.
+          Object.assign(preferences, {
+            language: workspace.settings.uiLanguage || preferences.language,
+            theme: workspace.settings.uiTheme || preferences.theme,
+          });
+          savePreferences();
           render();
           toast("Duomenys atkurti");
         } catch (error) {
@@ -1794,7 +1922,7 @@ document.addEventListener("click", async (event) => {
       if (!invoice) return;
       modal(
         "Pažymėti kaip apmokėtą",
-        `${esc(invoice.number)} · ${esc(invoice.client.name)} · ${currency(invoice.total - (invoice.advanceApplied || 0))}`,
+        `${esc(invoice.number)} · ${esc(invoice.client.name)} · ${currency(amountDue(invoice))}`,
         `<form id="paidForm"><div class="field"><label>Apmokėjimo data</label><input name="paidAt" type="date" required value="${today()}" max="${today()}"><span class="hint">Data, kai pinigai gauti. Ji naudojama pajamų žurnale.</span></div></form>`,
         `<button class="secondary-button" data-action="close">Atšaukti</button><button class="primary-button" data-action="confirm-paid" data-id="${esc(invoice.id)}">Pažymėti apmokėta</button>`,
       );

@@ -62,7 +62,6 @@
     ["Naujausi dokumentai", "Recent documents"],
     ["Paskutiniai sukurti dokumentai ir jų būsenos.", "Recently created documents and their statuses."],
     ["Visos sąskaitos", "All invoices"],
-    ["Data", "Date"],
     ["Būsena", "Status"],
     ["Peržiūrėti", "View"],
     ["Nauja sąskaita", "New invoice"],
@@ -573,11 +572,82 @@
     ["Faile yra klientas be pavadinimo", "The file has a client without a name"],
     ["Atšauktos sąskaitos būsenos keisti negalima", "The status of a cancelled invoice cannot be changed"],
     ["i.SAF laikotarpis negali prasidėti anksčiau nei 2016-07-01", "The i.SAF period cannot start before 2016-07-01"],
-    ["Neteisingas JSON", "Invalid JSON"],
+    ["Neteisingas JSON", "The request data is invalid"],
     ["Neteisingas laikotarpis", "Invalid period"],
     ["Neteisingi metai", "Invalid year"],
     ["Tvarkykite įmonės rekvizitus, kurie naudojami sąskaitose.", "Manage the company details used on your invoices."],
     ["Išankstinėms ir kreditinėms naudojamos IS ir KR serijos.", "Pro forma invoices and credit notes use the IS and KR series."],
+    // Second audit pass: client editing, logo upload, guide, reports and messages.
+    ["Redaguoti", "Edit"],
+    ["Dokumentai", "Documents"],
+    ["Redaguoti klientą", "Edit client"],
+    ["Pakeitimai bus taikomi būsimiems dokumentams.", "Changes apply to future documents."],
+    ["Kliento duomenys atnaujinti", "Client details updated"],
+    ["Klientas nerastas", "Client not found"],
+    ["Atstovo vardas", "Representative name"],
+    ["Jūsų duomenys", "Your details"],
+    ["Logotipas įkeltas", "Logo uploaded"],
+    ["Peržiūrėkite, pakeiskite arba pašalinkite vaizdą.", "Review, replace or remove the image."],
+    ["Pakeisti", "Replace"],
+    ["PNG, JPG, WEBP arba SVG · iki 140 KB", "PNG, JPG, WEBP or SVG · up to 140 KB"],
+    ["Įmonės logotipo peržiūra", "Company logo preview"],
+    ["SASKAITAGO · PAGALBA", "SASKAITAGO · HELP"],
+    ["Programos nustatymai ir darbo su dokumentais instrukcija.", "App settings and a guide to working with documents."],
+    ["Kasdienis darbas su SaskaitaGO", "Everyday work with SaskaitaGO"],
+    ["Vieneto kaina", "Unit price"],
+    ["Pasirinkimas", "Choice"],
+    ["Įveskite datą formatu MMMM-MM-DD.", "Enter the date as YYYY-MM-DD."],
+    ["Įveskite mėnesį formatu MMMM-MM.", "Enter the month as YYYY-MM."],
+    [
+      "Pasirinktas PDF išvesties aplankas nepasiekiamas. Patikrinkite jį Programos nustatymuose.",
+      "The selected PDF folder is not available. Check it in the app settings.",
+    ],
+    ["Užklausa iš kitos svetainės atmesta", "A request from another website was refused"],
+    [
+      "Apmokestinamosios pajamos viršija 42 500 €, todėl GPM lengvata netaikoma; tikslus GPM priklauso ir nuo kitų metinių pajamų.",
+      "Taxable income is above €42,500, so the GPM relief does not apply; the exact GPM also depends on your other income for the year.",
+    ],
+  ];
+  // Messages with values in them (numbers, dates, amounts) are matched as a whole; the values are kept and any
+  // Lithuanian phrase inside them is translated too.
+  const patterns = [
+    [/^Kredituojama suma viršija sąskaitos (\S+) likutį \((.+)\)$/, "The credited amount exceeds the balance of invoice $1 ($2)"],
+    [/^Avansas viršija išankstinės sąskaitos (\S+) likutį \((.+)\)$/, "The advance exceeds the balance of pro forma invoice $1 ($2)"],
+    [
+      /^Išrašymo data negali būti ankstesnė už paskutinės serijos (\S+) sąskaitos datą \((.+)\)$/,
+      "The issue date cannot be earlier than the date of the last invoice in series $1 ($2)",
+    ],
+    [/^Neteisinga sąskaita faile: be numerio$/, "The file has an invoice without a number"],
+    [/^Neteisinga sąskaita faile: (.+)$/, "The file has an invalid invoice: $1"],
+    [/^Sąskaitos numeris kartojasi: (.+)$/, "The invoice number appears twice: $1"],
+    [/^Registras atsakė klaida \((\d+)\)$/, "The register returned an error ($1)"],
+    [
+      /^(\S+): 0 % PVM priežastis nenurodyta, pritaikytas kodas (\S+)\. Patikrinkite\.$/,
+      "$1: no basis for 0 % VAT was given, code $2 was used. Please check.",
+    ],
+    [
+      /^(\S+): PVM tarifui (.+) % nėra PVM klasifikatoriaus kodo, nurodytas PVM1\.$/,
+      "$1: the $2 % rate has no VAT classifier code, PVM1 was used.",
+    ],
+    [/^Sąskaita (\S+) išrašyta, bet PDF neišsaugotas: (.+)$/, "Invoice $1 was issued, but the PDF was not saved: $2"],
+    [/^Išrašyta sąskaita (\S+) · PDF išsaugotas$/, "Invoice $1 issued · PDF saved"],
+    [/^Išrašyta sąskaita (\S+)$/, "Invoice $1 issued"],
+    [
+      /^(\d{4}) m\. apmokėtų sąskaitų nėra\. Pajamos įrašomos į žurnalą, kai sąskaita pažymima kaip apmokėta\.$/,
+      "No invoices were paid in $1. Income goes into the journal when an invoice is marked as paid.",
+    ],
+    [/^Skaičiuojama pagal (\d{4}) m\. tarifus\.$/, "Calculated with the $1 rates."],
+    [/^Data negali būti ankstesnė už (.+)\.$/, "The date cannot be earlier than $1."],
+    [/^Data negali būti vėlesnė už (.+)\.$/, "The date cannot be later than $1."],
+    [/^Mėnuo negali būti ankstesnis už (.+)\.$/, "The month cannot be earlier than $1."],
+    [/^Mėnuo negali būti vėlesnis už (.+)\.$/, "The month cannot be later than $1."],
+    [/^PVM kodas (\S+)$/, "VAT code $1"],
+    // Journal rows on screen ("PVM sąskaita faktūra Nr. SG-2026-0001, 2026-11-07"); the .xls keeps the Lithuanian.
+    // Only the document names the journal uses, so other text shaped like "… Nr. …, date" is left alone.
+    [
+      /^(PVM sąskaita faktūra|Sąskaita faktūra|Išankstinė sąskaita|Kreditinė sąskaita|Sąskaita) Nr\. (\S+), (\d{4}-\d{2}-\d{2})$/,
+      "$1 No. $2, $3",
+    ],
   ];
   // One pass, longest phrase first: a phrase is replaced only where it is not part of a longer word
   // ("Logo" must not turn "Logotipas" into "Logotipastipas"), and replaced text is never translated again
@@ -588,19 +658,40 @@
     const pattern = new RegExp(`(?<!\\p{L})(?:${alternatives.join("|")})(?!\\p{L})`, "gu");
     return (value) => String(value).replace(pattern, (match) => map.get(match));
   };
-  const toEn = converter(pairs.map(([lt, en]) => [lt, en]));
-  const toLt = converter(pairs.map(([lt, en]) => [en, lt]));
+  const phrasesToEn = converter(pairs.map(([lt, en]) => [lt, en]));
+  const toEn = (value) => {
+    const text = String(value);
+    const trimmed = text.trim();
+    for (const [pattern, replacement] of patterns) {
+      const match = trimmed.match(pattern);
+      if (!match) continue;
+      const translated = replacement.replace(/\$(\d)/g, (_, index) => toEn(match[Number(index)]));
+      return text.replace(trimmed, () => translated);
+    }
+    return phrasesToEn(text);
+  };
+  // Several Lithuanian phrases share one English one ("Sąskaitos" and "Sąskaitų" are both "Invoices"), so the
+  // way back cannot be looked up. Text translated here remembers its Lithuanian original and gets it back on a
+  // switch to Lithuanian; the reverse table (first pair wins) only covers text the page set in English itself.
+  const toLt = converter([...new Map(pairs.map(([lt, en]) => [en, lt]).reverse())]);
+  const originals = new WeakMap();
+  const convert = (target, key, value, language) => {
+    const saved = originals.get(target)?.[key];
+    if (language !== "en") return saved && saved.en === value ? saved.lt : toLt(value);
+    const translated = toEn(value);
+    if (translated !== value) originals.set(target, { ...originals.get(target), [key]: { lt: value, en: translated } });
+    return translated;
+  };
   function translate(value, language) {
     return language === "lt" ? value : toEn(value);
   }
   function apply(root, language) {
-    const convert = language === "en" ? toEn : toLt;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const nodes = [];
     while (walker.nextNode()) nodes.push(walker.currentNode);
     for (const node of nodes) {
       if (node.parentElement?.closest("script,style,input,textarea,[contenteditable=true],.client-name,.party-name,#profileName")) continue;
-      const translated = convert(node.nodeValue);
+      const translated = convert(node, "text", node.nodeValue, language);
       if (translated !== node.nodeValue) node.nodeValue = translated;
     }
     // The root itself too: a chart or button added on its own carries its label on the added element.
@@ -608,7 +699,11 @@
     if (root.matches?.("[placeholder],[aria-label],[title]")) labelled.push(root);
     labelled.forEach((el) => {
       for (const attr of ["placeholder", "aria-label", "title"])
-        if (el.hasAttribute(attr)) el.setAttribute(attr, convert(el.getAttribute(attr)));
+        if (el.hasAttribute(attr)) {
+          const value = el.getAttribute(attr);
+          const translated = convert(el, attr, value, language);
+          if (translated !== value) el.setAttribute(attr, translated);
+        }
     });
   }
   window.saskaitaI18n = { translate, apply };

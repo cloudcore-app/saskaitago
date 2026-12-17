@@ -1728,7 +1728,9 @@ input[name="clientName"] {
 }
 .field-invalid input,
 .field-invalid textarea,
-.field-invalid .custom-select-trigger {
+.field-invalid .custom-select-trigger,
+/* Invoice lines have no .field around them, so an empty description was not marked at all. */
+.item-row input[aria-invalid="true"] {
   border-color: #d34f5c !important;
   box-shadow: 0 0 0 3px #d34f5c18 !important;
 }
@@ -2246,6 +2248,11 @@ html[data-theme="dark"] .page-button.current {
 .client-table td:nth-child(5) {
   overflow-wrap: anywhere;
   word-break: normal;
+}
+/* Names and addresses break between words; "anywhere" let the table squeeze them to "Savanori-ų". */
+.client-table td:nth-child(1),
+.client-table td:nth-child(5) {
+  overflow-wrap: break-word;
 }
 .content.content-wide {
   max-width: none;
@@ -3186,7 +3193,8 @@ html[data-theme="dark"] .dashboard-stat-icon.violet {
 }
 .input-action-button {
   flex: none;
-  height: 36px;
+  /* Same 40px as the input beside it. */
+  height: 40px;
   padding: 0 10px;
   font-size: 12.5px;
   white-space: nowrap;
@@ -3690,4 +3698,63 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 .invoice-table th {
   white-space: nowrap;
+}
+
+/* In a narrow window (the minimum is 900px wide) the invoice list did not fit: amounts and the PDF / Paid buttons
+   were pushed out of view. The due date moves under the issue date, the buttons stack, and on the dashboard the
+   number itself opens the document instead of a separate View button. */
+.invoice-table .due-inline {
+  display: none;
+}
+@media (max-width: 1050px) {
+  .invoice-table th,
+  .invoice-table td {
+    padding-right: 6px;
+    padding-left: 6px;
+  }
+  .invoice-table .status {
+    padding-right: 7px;
+    padding-left: 7px;
+  }
+  .invoice-table .tiny-button {
+    padding-right: 7px;
+    padding-left: 7px;
+  }
+  .invoice-table .due-column,
+  .dashboard-recent .view-column {
+    display: none;
+  }
+  .invoice-table .due-inline {
+    display: block;
+  }
+  .invoice-table .row-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+}
+/* The light theme's navy number link was nearly invisible on the dark table. */
+html[data-theme="dark"] .number-link {
+  color: #aebcff;
+}
+html[data-theme="dark"] .stat-card.blue .stat-value {
+  color: #aebcff;
+}
+/* Room for "Sąskaita faktūra Nr. SG-2026-0001", so the number does not break at its hyphens. */
+.journal-table td:nth-child(3) {
+  min-width: 190px;
+}
+/* Five headings kept on one line made the journal wider than its card at 900px and cut off "Pajamų suma". */
+.journal-table th {
+  white-space: normal;
+}
+/* Four equal columns left "Business type" touching the next step in a narrow window; steps size to their text. */
+.onboarding-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 18px;
+}
+html[data-theme="dark"] .onboarding-steps .current {
+  color: #aebcff;
 }

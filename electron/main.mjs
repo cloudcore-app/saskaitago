@@ -144,8 +144,11 @@ ipcMain.handle("invoice:save-pdf", async (event, invoiceId, configuredOutputDire
   });
   try {
     await pdfWindow.loadURL(`${appOrigin}/invoice/${encodeURIComponent(invoiceId)}`);
-    // The bundled fonts load after the page; printing earlier would set the PDF in a fallback font.
-    await pdfWindow.webContents.executeJavaScript("document.fonts.ready.then(() => true)");
+    // The bundled fonts load after the page; printing earlier would set the PDF in a fallback font. The wait is
+    // capped so a font that never settles cannot keep the save from finishing.
+    await pdfWindow.webContents
+      .executeJavaScript("Promise.race([document.fonts.ready, new Promise((done) => setTimeout(done, 3000))]).then(() => true)")
+      .catch(() => {});
     const pdf = await pdfWindow.webContents.printToPDF({
       pageSize: "A4",
       preferCSSPageSize: true,
