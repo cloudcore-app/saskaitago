@@ -40,7 +40,14 @@ new MutationObserver((records) => {
     for (const node of record.addedNodes)
       if (node.nodeType === Node.ELEMENT_NODE) added.add(node);
       else if (node.nodeType === Node.TEXT_NODE && node.parentElement) added.add(node.parentElement);
-  for (const node of added) window.saskaitaI18n?.apply(node, preferences.language);
+  for (const node of added) {
+    window.saskaitaI18n?.apply(node, preferences.language);
+    // Date fields and steppers are set up wherever they appear (pages, modals, invoice lines).
+    if (node.isConnected && node.querySelector) {
+      enhanceDateInputs(node);
+      enhanceSteppers(node);
+    }
+  }
 }).observe(document.body, { childList: true, subtree: true });
 const esc = (value = "") =>
   String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -233,10 +240,317 @@ function enhanceSelects(root = document) {
   });
 }
 
+// Date and month fields. The browser's own pickers follow the operating system locale (12/17/2026 on an English
+// system), so the fields become text inputs holding the ISO value — 2026-12-17 is also the Lithuanian format — with a
+// calendar that opens over the page like the custom select menu. min/max are checked with setCustomValidity, so
+// validateControls reports them like any other invalid field.
+const pickerText = {
+  lt: {
+    months: [
+      "Sausis",
+      "Vasaris",
+      "Kovas",
+      "Balandis",
+      "Gegužė",
+      "Birželis",
+      "Liepa",
+      "Rugpjūtis",
+      "Rugsėjis",
+      "Spalis",
+      "Lapkritis",
+      "Gruodis",
+    ],
+    short: ["Sau", "Vas", "Kov", "Bal", "Geg", "Bir", "Lie", "Rgp", "Rgs", "Spa", "Lap", "Gru"],
+    weekdays: ["Pr", "An", "Tr", "Kt", "Pn", "Št", "Sk"],
+    today: "Šiandien",
+    thisMonth: "Šis mėnuo",
+    choose: "Pasirinkti datą",
+    chooseMonth: "Pasirinkti mėnesį",
+    previous: "Ankstesnis",
+    next: "Kitas",
+  },
+  en: {
+    months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    short: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    weekdays: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+    today: "Today",
+    thisMonth: "This month",
+    choose: "Choose a date",
+    chooseMonth: "Choose a month",
+    previous: "Previous",
+    next: "Next",
+  },
+};
+const pickerWords = () => pickerText[preferences.language === "en" ? "en" : "lt"];
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function parsePickerValue(raw, mode) {
+  const value = String(raw ?? "").trim();
+  if (mode === "month") {
+    const match = value.match(/^(\d{4})[-./\s]?(\d{1,2})$/);
+    if (!match || Number(match[2]) < 1 || Number(match[2]) > 12) return null;
+    return `${match[1]}-${match[2].padStart(2, "0")}`;
+  }
+  const match = value.match(/^(\d{4})[-./\s]?(\d{1,2})[-./\s]?(\d{1,2})$/);
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const d = new Date(year, month - 1, day);
+  return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day ? isoDay(d) : null;
+}
+let datePicker = null;
+function closeDatePicker(restoreFocus = false) {
+  if (!datePicker) return;
+  const { panel, control } = datePicker;
+  panel.remove();
+  control.toggle.setAttribute("aria-expanded", "false");
+  datePicker = null;
+  if (restoreFocus) control.toggle.focus();
+}
+function positionDatePicker() {
+  if (!datePicker) return;
+  const { panel, control } = datePicker;
+  const rect = control.wrapper.getBoundingClientRect();
+  const height = panel.offsetHeight;
+  const width = panel.offsetWidth;
+  const below = window.innerHeight - rect.bottom - 12;
+  const top = below < height && rect.top - 12 > below ? Math.max(8, rect.top - height - 6) : rect.bottom + 6;
+  panel.style.top = `${Math.min(top, Math.max(8, window.innerHeight - height - 8))}px`;
+  panel.style.left = `${Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8, rect.left))}px`;
+}
+function drawDatePicker(focus) {
+  const { panel, control } = datePicker;
+  const words = pickerWords();
+  const { input, mode } = control;
+  const selected = parsePickerValue(input.value, mode);
+  const now = new Date();
+  const inRange = (value) =>
+    (!input.min || value >= input.min.slice(0, value.length)) && (!input.max || value <= input.max.slice(0, value.length));
+  const view = datePicker.view;
+  let body;
+  if (mode === "month") {
+    const year = view.getFullYear();
+    body = `<div class="date-picker-months">${words.short
+      .map((name, index) => {
+        const value = `${year}-${String(index + 1).padStart(2, "0")}`;
+        const classes = [value === selected && "selected", value === isoDay(now).slice(0, 7) && "today"].filter(Boolean).join(" ");
+        return `<button type="button" class="${classes}" data-value="${value}" tabindex="${value === datePicker.focus ? 0 : -1}" aria-label="${words.months[index]} ${year}" ${inRange(value) ? "" : "disabled"}>${name}</button>`;
+      })
+      .join("")}</div>`;
+  } else {
+    const first = new Date(view.getFullYear(), view.getMonth(), 1);
+    const start = new Date(first);
+    start.setDate(1 - ((first.getDay() + 6) % 7));
+    const days = [];
+    for (let i = 0; i < 42; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      const value = isoDay(d);
+      const classes = [d.getMonth() !== view.getMonth() && "outside", value === isoDay(now) && "today", value === selected && "selected"]
+        .filter(Boolean)
+        .join(" ");
+      days.push(
+        `<button type="button" class="${classes}" data-value="${value}" tabindex="${value === datePicker.focus ? 0 : -1}" aria-label="${value}" ${inRange(value) ? "" : "disabled"}>${d.getDate()}</button>`,
+      );
+    }
+    body = `<div class="date-picker-weekdays" aria-hidden="true">${words.weekdays.map((day) => `<span>${day}</span>`).join("")}</div><div class="date-picker-days">${days.join("")}</div>`;
+  }
+  const title = mode === "month" ? String(view.getFullYear()) : `${words.months[view.getMonth()]} ${view.getFullYear()}`;
+  const todayValue = mode === "month" ? isoDay(now).slice(0, 7) : isoDay(now);
+  panel.innerHTML = `<div class="date-picker-head"><button type="button" class="date-picker-nav" data-step="-1" aria-label="${words.previous}">‹</button><strong aria-live="polite">${title}</strong><button type="button" class="date-picker-nav" data-step="1" aria-label="${words.next}">›</button></div>${body}<div class="date-picker-foot"><button type="button" class="date-picker-today" ${inRange(todayValue) ? "" : "disabled"}>${mode === "month" ? words.thisMonth : words.today}</button></div>`;
+  if (focus) panel.querySelector(`[data-value="${datePicker.focus}"]:not(:disabled)`)?.focus({ preventScroll: true });
+}
+function setPickerValue(control, value) {
+  const { input } = control;
+  if (input.value !== value) {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  control.check();
+}
+function openDatePicker(control) {
+  closeCustomSelect();
+  closeDatePicker();
+  const panel = document.createElement("div");
+  panel.className = `date-picker${control.mode === "month" ? " month-mode" : ""}`;
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", control.mode === "month" ? pickerWords().chooseMonth : pickerWords().choose);
+  document.body.append(panel);
+  const selected =
+    parsePickerValue(control.input.value, control.mode) || (control.mode === "month" ? isoDay(new Date()).slice(0, 7) : isoDay(new Date()));
+  const [year, month] = selected.split("-").map(Number);
+  datePicker = { panel, control, view: new Date(year, month - 1, 1), focus: selected };
+  control.toggle.setAttribute("aria-expanded", "true");
+  drawDatePicker(true);
+  positionDatePicker();
+  panel.addEventListener("click", (event) => {
+    const day = event.target.closest("[data-value]");
+    const nav = event.target.closest("[data-step]");
+    if (day && !day.disabled) {
+      setPickerValue(control, day.dataset.value);
+      closeDatePicker(true);
+    } else if (nav) {
+      const step = Number(nav.dataset.step);
+      const v = datePicker.view;
+      datePicker.view =
+        control.mode === "month" ? new Date(v.getFullYear() + step, 0, 1) : new Date(v.getFullYear(), v.getMonth() + step, 1);
+      datePicker.focus =
+        control.mode === "month" ? `${datePicker.view.getFullYear()}-${datePicker.focus.slice(5, 7)}` : isoDay(datePicker.view);
+      drawDatePicker(false);
+      panel.querySelector(`[data-step="${step}"]`)?.focus();
+    } else if (event.target.closest(".date-picker-today")) {
+      setPickerValue(control, control.mode === "month" ? isoDay(new Date()).slice(0, 7) : isoDay(new Date()));
+      closeDatePicker(true);
+    }
+  });
+  panel.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      return closeDatePicker(true);
+    }
+    if (event.key === "Tab") {
+      const focusable = [...panel.querySelectorAll("button:not(:disabled):not([tabindex='-1'])")];
+      const index = focusable.indexOf(document.activeElement);
+      event.preventDefault();
+      return focusable[(index + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length]?.focus();
+    }
+    const cell = event.target.closest("[data-value]");
+    if (!cell) return;
+    const moves =
+      control.mode === "month"
+        ? { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -3, ArrowDown: 3 }
+        : { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (!(event.key in moves) && event.key !== "PageUp" && event.key !== "PageDown") return;
+    event.preventDefault();
+    const [y, m, d = 1] = cell.dataset.value.split("-").map(Number);
+    let next;
+    if (control.mode === "month") {
+      const target = new Date(y, m - 1 + (moves[event.key] ?? (event.key === "PageDown" ? 12 : -12)), 1);
+      next = isoDay(target).slice(0, 7);
+      datePicker.view = new Date(target.getFullYear(), 0, 1);
+    } else {
+      const target =
+        event.key in moves
+          ? new Date(y, m - 1, d + moves[event.key])
+          : new Date(y, m - 1 + (event.key === "PageDown" ? 1 : -1), Math.min(d, 28));
+      next = isoDay(target);
+      datePicker.view = new Date(target.getFullYear(), target.getMonth(), 1);
+    }
+    datePicker.focus = next;
+    drawDatePicker(true);
+  });
+}
+function enhanceDateInputs(root = document) {
+  root.querySelectorAll('input[type="date"]:not([data-picker]), input[type="month"]:not([data-picker])').forEach((input) => {
+    const mode = input.type === "month" ? "month" : "date";
+    input.dataset.picker = mode;
+    input.type = "text";
+    input.inputMode = "numeric";
+    input.autocomplete = "off";
+    input.spellcheck = false;
+    input.maxLength = mode === "month" ? 7 : 10;
+    input.placeholder = mode === "month" ? "MMMM-MM" : "MMMM-MM-DD";
+    const wrapper = document.createElement("span");
+    wrapper.className = "date-field";
+    // Moving a focused element drops its focus (the paid dialog focuses its date right away), so give it back.
+    const hadFocus = document.activeElement === input;
+    input.parentNode.insertBefore(wrapper, input);
+    wrapper.append(input);
+    if (hadFocus) input.focus({ preventScroll: true });
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "date-field-toggle";
+    toggle.setAttribute("aria-haspopup", "dialog");
+    toggle.setAttribute("aria-expanded", "false");
+    const label = mode === "month" ? "Pasirinkti mėnesį" : "Pasirinkti datą";
+    toggle.setAttribute("aria-label", label);
+    toggle.title = label;
+    toggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>`;
+    wrapper.append(toggle);
+    const control = {
+      input,
+      mode,
+      wrapper,
+      toggle,
+      // Typed values are tidied up (2026.12.17 → 2026-12-17); wrong or out-of-range ones are marked invalid.
+      check() {
+        const raw = input.value.trim();
+        const value = raw ? parsePickerValue(raw, mode) : "";
+        let message = "";
+        if (raw && !value) message = "Patikrinkite įvestą reikšmę.";
+        else if (value && input.min && value < input.min.slice(0, value.length)) message = "Reikšmė per maža.";
+        else if (value && input.max && value > input.max.slice(0, value.length)) message = "Reikšmė per didelė.";
+        input.setCustomValidity(message);
+        return value;
+      },
+    };
+    toggle.addEventListener("click", () => (datePicker?.control === control ? closeDatePicker(true) : openDatePicker(control)));
+    input.addEventListener("blur", () => {
+      const value = control.check();
+      if (value && value !== input.value) setPickerValue(control, value);
+    });
+    input.addEventListener("input", () => {
+      if (parsePickerValue(input.value, mode)) control.check();
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" && event.altKey) {
+        event.preventDefault();
+        openDatePicker(control);
+      }
+    });
+    control.check();
+  });
+}
+
+// Number fields with a small whole range (months, payment term) get − and + buttons instead of the browser's spinner.
+function enhanceSteppers(root = document) {
+  root.querySelectorAll("input[data-stepper]:not([data-stepper-ready])").forEach((input) => {
+    input.dataset.stepperReady = "true";
+    const wrapper = document.createElement("span");
+    wrapper.className = "stepper";
+    input.parentNode.insertBefore(wrapper, input);
+    const make = (delta, label, symbol) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.tabIndex = -1;
+      button.dataset.delta = String(delta);
+      button.setAttribute("aria-label", label);
+      button.textContent = symbol;
+      return button;
+    };
+    const minus = make(-1, "Mažinti", "−");
+    const plus = make(1, "Didinti", "+");
+    const hadFocus = document.activeElement === input;
+    wrapper.append(minus, input, plus);
+    if (hadFocus) input.focus({ preventScroll: true });
+    const min = input.min === "" ? -Infinity : Number(input.min);
+    const max = input.max === "" ? Infinity : Number(input.max);
+    const sync = () => {
+      const value = Number(input.value);
+      minus.disabled = input.value !== "" && value <= min;
+      plus.disabled = input.value !== "" && value >= max;
+    };
+    wrapper.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-delta]");
+      if (!button) return;
+      const current = input.value === "" ? Number(input.defaultValue) || Math.max(min, 0) : Number(input.value);
+      input.value = String(Math.min(max, Math.max(min, Math.round(current) + Number(button.dataset.delta))));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      sync();
+    });
+    input.addEventListener("input", sync);
+    sync();
+  });
+}
+
 document.addEventListener("click", (event) => {
   if (customSelectMenu && !customSelectMenu.contains(event.target) && !activeCustomSelect?.trigger.contains(event.target))
     closeCustomSelect();
+  if (datePicker && !datePicker.panel.contains(event.target) && !datePicker.control.toggle.contains(event.target)) closeDatePicker();
 });
+window.addEventListener("resize", () => closeDatePicker());
+window.addEventListener("scroll", (event) => !datePicker?.panel.contains(event.target) && positionDatePicker(), true);
 document.addEventListener(
   "keydown",
   (event) => {
@@ -416,7 +730,7 @@ function renderDashboard() {
       ? `<div class="table-card dashboard-recent"><table class="invoice-table"><thead><tr><th>Dokumentas</th><th>Klientas</th><th>Data</th><th>Būsena</th><th>Suma</th><th></th></tr></thead><tbody>${recent
           .map((invoice) => {
             const status = getStatus(invoice);
-            return `<tr><td><div class="client-name">${esc(invoice.number)}</div><div class="sub-line">${typeNames[invoice.type] || "Dokumentas"}</div></td><td>${esc(invoice.client?.name || "—")}</td><td>${date(invoice.issueDate)}</td><td><span class="status status-${status}">${status === "overdue" ? "Vėluoja" : statusNames[status] || status}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><button class="tiny-button" data-action="print" data-id="${esc(invoice.id)}">Peržiūrėti</button></td></tr>`;
+            return `<tr><td><div class="client-name">${esc(invoice.number)}</div><div class="sub-line">${typeNames[invoice.type] || "Dokumentas"}</div></td><td>${esc(invoice.client?.name || "—")}</td><td class="date-cell">${date(invoice.issueDate)}</td><td><span class="status status-${status}">${status === "overdue" ? "Vėluoja" : statusNames[status] || status}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><button class="tiny-button" data-action="print" data-id="${esc(invoice.id)}">Peržiūrėti</button></td></tr>`;
           })
           .join("")}</tbody></table></div>`
       : ""
@@ -457,7 +771,7 @@ function renderReports() {
 
   const ivCard = individual
     ? `<section class="settings-card report-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("book")}</span><div><h2>Pajamų žurnalas ir mokesčių skaičiuoklė</h2><p>Individualios veiklos pajamos pagal apmokėjimo datą (pinigų principu), be PVM. Mokesčiai apskaičiuojami pagal 2026 m. tarifus.</p></div></div>
-      <div class="report-controls"><div class="field"><label>Metai</label><select id="ivYear">${years.map((year) => `<option value="${year}" ${String(year) === r.ivYear ? "selected" : ""}>${year}</option>`).join("")}</select></div><div class="field"><label>Išlaidos</label><select id="ivExpenseMode"><option value="flat" ${r.expenseMode === "flat" ? "selected" : ""}>30 % nuo pajamų</option><option value="actual" ${r.expenseMode === "actual" ? "selected" : ""}>Faktinės išlaidos</option></select></div><div class="field" id="ivActualField" ${r.expenseMode === "actual" ? "" : "hidden"}><label>Faktinės išlaidos per metus (€)</label><input id="ivActualExpenses" type="number" min="0" step="0.01" value="${esc(r.actualExpenses)}" placeholder="0,00"></div><div class="field"><label>Veiklos mėnesių</label><input id="ivMonths" type="number" min="0" max="12" step="1" value="${esc(r.activeMonths ?? 12)}"></div></div>
+      <div class="report-controls"><div class="field"><label>Metai</label><select id="ivYear">${years.map((year) => `<option value="${year}" ${String(year) === r.ivYear ? "selected" : ""}>${year}</option>`).join("")}</select></div><div class="field"><label>Išlaidos</label><select id="ivExpenseMode"><option value="flat" ${r.expenseMode === "flat" ? "selected" : ""}>30 % nuo pajamų</option><option value="actual" ${r.expenseMode === "actual" ? "selected" : ""}>Faktinės išlaidos</option></select></div><div class="field" id="ivActualField" ${r.expenseMode === "actual" ? "" : "hidden"}><label>Faktinės išlaidos per metus (€)</label><input id="ivActualExpenses" type="number" min="0" step="0.01" value="${esc(r.actualExpenses)}" placeholder="0,00"></div><div class="field"><label>Veiklos mėnesių</label><input id="ivMonths" type="number" min="0" max="12" step="1" data-stepper value="${esc(r.activeMonths ?? 12)}"></div></div>
       <div class="report-checks"><label class="check-row"><input type="checkbox" id="ivPension" ${r.pension ? "checked" : ""}><span>Kaupiu papildomus 3 % pensijai (II pakopa)</span></label><label class="check-row"><input type="checkbox" id="ivInsured" ${r.insured ? "checked" : ""}><span>Esu draustas PSD kitur (pvz., dirbu pagal darbo sutartį) – minimali PSD įmoka netaikoma</span></label></div>
       <div id="ivResult"><span class="hint">Skaičiuojama…</span></div></section>`
     : `<section class="settings-card report-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("book")}</span><div><h2>Pajamų žurnalas</h2><p>Pajamų ir išlaidų žurnalas bei GPM, VSD ir PSD skaičiuoklė skirti individualiai veiklai pagal pažymą. MB ir UAB apskaitą tvarko buhalteris.</p></div></div></section>`;
@@ -467,7 +781,8 @@ function renderReports() {
   enhanceSelects($("#content"));
   if (vatPayer) {
     $("#isafMonth").addEventListener("change", (event) => {
-      if (!event.target.value) return;
+      // A half-typed month (the field is plain text now) waits until it is complete and within range.
+      if (!parsePickerValue(event.target.value, "month") || !event.target.checkValidity()) return;
       r.isafMonth = event.target.value;
       loadIsafSummary();
     });
@@ -551,7 +866,7 @@ async function loadIvReport() {
       Number(r.ivYear) !== estimate.rulesYear ? `Skaičiuojama pagal ${estimate.rulesYear} m. tarifus.` : "",
     ].filter(Boolean);
     const maxMonth = Math.max(1, ...journal.months.map((month) => Math.abs(month.income)));
-    const monthNames = ["Sau", "Vas", "Kov", "Bal", "Geg", "Bir", "Lie", "Rgp", "Rgs", "Spa", "Lap", "Gru"];
+    const monthNames = pickerWords().short;
     const chart = `<div class="month-bars" role="img" aria-label="Pajamos pagal mėnesius">${journal.months
       .map(
         (month) =>
@@ -561,7 +876,7 @@ async function loadIvReport() {
     const rows = journal.rows
       .map(
         (row) =>
-          `<tr><td>${row.no}</td><td>${date(row.date)}</td><td>${esc(row.document)}</td><td>${esc(row.operation)}</td><td class="amount-cell">${currency(row.income)}</td></tr>`,
+          `<tr><td>${row.no}</td><td class="date-cell">${date(row.date)}</td><td>${esc(row.document)}</td><td>${esc(row.operation)}</td><td class="amount-cell">${currency(row.income)}</td></tr>`,
       )
       .join("");
     const table = rows
@@ -640,7 +955,7 @@ function renderInvoices() {
       const status = overdue ? "overdue" : invoice.status;
       const label = { issued: "Laukia apmokėjimo", paid: "Apmokėta", overdue: "Vėluoja", cancelled: "Atšaukta" }[status] || status;
       const type = { proforma: "Išankstinė", vat: "Sąskaita faktūra", credit: "Kreditinė" }[invoice.type];
-      return `<tr><td><button class="number-link" data-action="print" data-id="${invoice.id}">${esc(invoice.number)}</button><div class="sub-line">${type}</div></td><td><div class="client-name">${esc(invoice.client.name)}</div><div class="sub-line">${esc(invoice.client.companyCode || invoice.client.email)}</div></td><td>${date(invoice.issueDate)}</td><td>${date(invoice.dueDate)}</td><td><span class="status status-${status}">${label}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><div class="row-actions"><button class="tiny-button" data-action="print" data-id="${invoice.id}">PDF</button>${invoice.status === "issued" ? `<button class="tiny-button" data-action="paid" data-id="${invoice.id}">Apmokėta</button>` : ""}</div></td></tr>`;
+      return `<tr><td><button class="number-link" data-action="print" data-id="${invoice.id}">${esc(invoice.number)}</button><div class="sub-line">${type}</div></td><td><div class="client-name">${esc(invoice.client.name)}</div><div class="sub-line">${esc(invoice.client.companyCode || invoice.client.email)}</div></td><td class="date-cell">${date(invoice.issueDate)}</td><td class="date-cell">${date(invoice.dueDate)}</td><td><span class="status status-${status}">${label}</span></td><td class="amount-cell">${currency(invoice.total)}</td><td><div class="row-actions"><button class="tiny-button" data-action="print" data-id="${invoice.id}">PDF</button>${invoice.status === "issued" ? `<button class="tiny-button" data-action="paid" data-id="${invoice.id}">Apmokėta</button>` : ""}</div></td></tr>`;
     })
     .join("");
   $("#content").innerHTML =
@@ -857,7 +1172,7 @@ function renderSettingsPage(section = "company") {
     ? `<div class="field full"><label>Atstovo vardas</label><input name="representativeName" value="${esc(s.representativeName)}" placeholder="Vardas ir pavardė" autocomplete="name"></div>`
     : "";
   const outputDirectoryCard = `<section class="settings-card output-directory-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("folder")}</span><div><h2>PDF išvesties aplankas</h2><p>Pasirinkite vietą, kurioje programa išsaugos sąskaitų PDF failus.</p></div></div><div class="output-directory-row"><input form="settingsForm" id="outputDirectory" name="outputDirectory" value="${esc(s.outputDirectory || "")}" placeholder="Pasirinkite aplanką savo kompiuteryje"><button type="button" class="secondary-button" data-action="choose-output-directory">${uiIcon("folder")} Pasirinkti aplanką</button></div><span class="hint">Išsaugant PDF failą, jis bus įrašytas į šį aplanką. Jei aplankas nepasirinktas, galėsite nurodyti vietą kiekvieną kartą.</span></section>`;
-  const companyForm = `<form id="settingsForm" class="settings-form"><section class="settings-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("building")}</span><div><h2>Įmonės profilis</h2><p>Ši informacija rodoma jūsų išrašomuose dokumentuose.</p></div></div><div class="form-grid"><div class="field full"><label>Įmonės pavadinimas *</label><input name="company" required value="${esc((s.company || "").toLocaleUpperCase("lt-LT"))}" placeholder="UAB Pavyzdys"></div><div class="field"><label>Įmonės kodas</label>${lookupInput(`<input name="companyCode" value="${esc(s.companyCode)}">`, "lookup-company", sellerLookupFields)}</div><div class="field"><label>PVM mokėtojo kodas</label>${lookupInput(`<input name="vatCode" value="${esc(s.vatCode)}" placeholder="LT100000000000">`, "check-vat", sellerLookupFields)}</div><div class="field full"><label>Adresas</label><input name="address" value="${esc(s.address)}"></div>${representativeFields}<div class="field"><label>El. paštas</label><input type="email" name="email" value="${esc(s.email)}"></div><div class="field"><label>Telefonas</label><input name="phone" value="${esc(s.phone)}"></div></div></section><section class="settings-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("wallet")}</span><div><h2>Mokėjimo rekvizitai</h2><p>Visa ši informacija bus įtraukta į sąskaitas.</p></div></div><div class="form-grid"><div class="field"><label>Gavėjas</label><input name="paymentRecipient" value="${esc(s.paymentRecipient || "")}"></div><div class="field"><label>Bankas</label><input name="bank" value="${esc(s.bank || "")}"></div><div class="field"><label>IBAN</label><input name="iban" value="${esc(s.iban || "")}" placeholder="LT00 0000 0000 0000 0000"></div><div class="field"><label>SWIFT / BIC</label><input name="swift" value="${esc(s.swift || "")}" maxlength="20"></div><div class="field full"><span class="hint">Mokėjimo paskirtis sąskaitoje sudaroma automatiškai pagal jos numerį.</span></div></div></section><section class="settings-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("document")}</span><div><h2>Dokumentai</h2><p>Numatytosios sąskaitų reikšmės ir prekės ženklas.</p></div></div><div class="form-grid"><div class="field"><label>Sąskaitų serijos prefiksas</label><input name="series" maxlength="12" value="${esc(s.series || "SG")}"><span class="hint">Pavyzdys: SG-${new Date().getFullYear()}-0001. Išankstinėms ir kreditinėms naudojamos IS ir KR serijos.</span></div><div class="field"><label>Apmokėjimo terminas (dienomis)</label><input name="paymentTermDays" type="number" min="1" max="365" step="1" required value="${esc(s.paymentTermDays ?? 14)}"><span class="hint">Automatiškai siūlomas terminas naujoms sąskaitoms.</span></div><div class="field full"><label>Įmonės logotipas</label><input type="file" id="logoFile" class="logo-file-input" accept="image/png,image/jpeg,image/webp,image/svg+xml"><input type="hidden" name="logo" value="${esc(s.logo)}"><div class="logo-uploader"><div class="logo-dropzone ${s.logo ? "has-logo" : ""}" id="logoDropzone" role="button" tabindex="0" aria-label="Įkelti įmonės logotipą"><div class="logo-preview-wrap" id="logoPreview">${s.logo ? `<img src="${esc(s.logo)}" alt="Įmonės logotipo peržiūra">` : `<span class="logo-upload-icon">${uiIcon("document")}</span>`}</div><div class="logo-drop-copy"><b id="logoUploadTitle">${s.logo ? "Logotipas įkeltas" : "Nutempkite logotipą čia"}</b><span id="logoUploadHint">${s.logo ? "Peržiūrėkite, pakeiskite arba pašalinkite vaizdą." : "arba pasirinkite failą iš savo įrenginio"}</span></div><span class="logo-upload-action">${s.logo ? "Pakeisti" : "Pasirinkti failą"}</span></div><div class="logo-upload-footer"><span>PNG, JPG, WEBP arba SVG · iki 140 KB</span>${s.logo ? `<button class="logo-remove" type="button" data-action="logo-remove">Pašalinti logotipą</button>` : ""}</div></div></div></div></section></form>`;
+  const companyForm = `<form id="settingsForm" class="settings-form"><section class="settings-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("building")}</span><div><h2>Įmonės profilis</h2><p>Ši informacija rodoma jūsų išrašomuose dokumentuose.</p></div></div><div class="form-grid"><div class="field full"><label>Įmonės pavadinimas *</label><input name="company" required value="${esc((s.company || "").toLocaleUpperCase("lt-LT"))}" placeholder="UAB Pavyzdys"></div><div class="field"><label>Įmonės kodas</label>${lookupInput(`<input name="companyCode" value="${esc(s.companyCode)}">`, "lookup-company", sellerLookupFields)}</div><div class="field"><label>PVM mokėtojo kodas</label>${lookupInput(`<input name="vatCode" value="${esc(s.vatCode)}" placeholder="LT100000000000">`, "check-vat", sellerLookupFields)}</div><div class="field full"><label>Adresas</label><input name="address" value="${esc(s.address)}"></div>${representativeFields}<div class="field"><label>El. paštas</label><input type="email" name="email" value="${esc(s.email)}"></div><div class="field"><label>Telefonas</label><input name="phone" value="${esc(s.phone)}"></div></div></section><section class="settings-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("wallet")}</span><div><h2>Mokėjimo rekvizitai</h2><p>Visa ši informacija bus įtraukta į sąskaitas.</p></div></div><div class="form-grid"><div class="field"><label>Gavėjas</label><input name="paymentRecipient" value="${esc(s.paymentRecipient || "")}"></div><div class="field"><label>Bankas</label><input name="bank" value="${esc(s.bank || "")}"></div><div class="field"><label>IBAN</label><input name="iban" value="${esc(s.iban || "")}" placeholder="LT00 0000 0000 0000 0000"></div><div class="field"><label>SWIFT / BIC</label><input name="swift" value="${esc(s.swift || "")}" maxlength="20"></div><div class="field full"><span class="hint">Mokėjimo paskirtis sąskaitoje sudaroma automatiškai pagal jos numerį.</span></div></div></section><section class="settings-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("document")}</span><div><h2>Dokumentai</h2><p>Numatytosios sąskaitų reikšmės ir prekės ženklas.</p></div></div><div class="form-grid"><div class="field"><label>Sąskaitų serijos prefiksas</label><input name="series" maxlength="12" value="${esc(s.series || "SG")}"><span class="hint">Pavyzdys: SG-${new Date().getFullYear()}-0001. Išankstinėms ir kreditinėms naudojamos IS ir KR serijos.</span></div><div class="field"><label>Apmokėjimo terminas (dienomis)</label><input name="paymentTermDays" type="number" min="1" max="365" step="1" required data-stepper value="${esc(s.paymentTermDays ?? 14)}"><span class="hint">Automatiškai siūlomas terminas naujoms sąskaitoms.</span></div><div class="field full"><label>Įmonės logotipas</label><input type="file" id="logoFile" class="logo-file-input" accept="image/png,image/jpeg,image/webp,image/svg+xml"><input type="hidden" name="logo" value="${esc(s.logo)}"><div class="logo-uploader"><div class="logo-dropzone ${s.logo ? "has-logo" : ""}" id="logoDropzone" role="button" tabindex="0" aria-label="Įkelti įmonės logotipą"><div class="logo-preview-wrap" id="logoPreview">${s.logo ? `<img src="${esc(s.logo)}" alt="Įmonės logotipo peržiūra">` : `<span class="logo-upload-icon">${uiIcon("document")}</span>`}</div><div class="logo-drop-copy"><b id="logoUploadTitle">${s.logo ? "Logotipas įkeltas" : "Nutempkite logotipą čia"}</b><span id="logoUploadHint">${s.logo ? "Peržiūrėkite, pakeiskite arba pašalinkite vaizdą." : "arba pasirinkite failą iš savo įrenginio"}</span></div><span class="logo-upload-action">${s.logo ? "Pakeisti" : "Pasirinkti failą"}</span></div><div class="logo-upload-footer"><span>PNG, JPG, WEBP arba SVG · iki 140 KB</span>${s.logo ? `<button class="logo-remove" type="button" data-action="logo-remove">Pašalinti logotipą</button>` : ""}</div></div></div></div></section></form>`;
   const programForm = `<form id="settingsForm" class="settings-form"><section class="settings-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("sliders")}</span><div><h2>Programos išvaizda</h2><p>Pasirinkite patogią kalbą ir spalvų temą.</p></div></div><div class="form-grid"><div class="field"><label>Sąsajos kalba</label><select name="uiLanguage"><option value="lt" ${(s.uiLanguage || preferences.language) === "lt" ? "selected" : ""}>Lietuvių</option><option value="en" ${(s.uiLanguage || preferences.language) === "en" ? "selected" : ""}>English</option></select></div><div class="field"><label>Spalvų tema</label><select name="uiTheme"><option value="light" ${(s.uiTheme || preferences.theme) === "light" ? "selected" : ""}>Šviesi</option><option value="dark" ${(s.uiTheme || preferences.theme) === "dark" ? "selected" : ""}>Tamsi</option></select></div></div></section>${outputDirectoryCard}<section class="settings-card export-card"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("lock")}</span><div><h2>Duomenų eksportas</h2><p>Atsisiųskite įmonės nustatymus, klientus ir sąskaitas į JSON, Excel arba PDF failą. JSON kopiją galima atkurti per „Importuoti JSON“.</p></div></div><div class="export-actions"><div class="field"><label>Failo formatas</label><select id="exportFormat"><option value="json">JSON</option><option value="xls">Excel (.xls)</option><option value="pdf">PDF ataskaita</option></select></div><button class="secondary-button" type="button" data-action="export-data">Eksportuoti duomenis</button><button class="ghost-button" type="button" data-action="import-data">Importuoti JSON</button><input id="importFile" type="file" accept="application/json,.json" hidden></div></section><section class="settings-card settings-info"><div class="settings-card-head"><span class="settings-symbol">${uiIcon("lock")}</span><div><h2>Duomenų saugojimas</h2><p>Darbo vieta veikia šiame kompiuteryje. Įmonės, klientų ir sąskaitų duomenys saugomi vietinėje programos darbo vietoje.</p></div></div></section></form>`;
   $("#content").innerHTML =
     `<div class="page-head settings-page-head"><div><div class="eyebrow">SASKAITAGO · KONFIGŪRACIJA</div><h1>Nustatymai</h1><p>${company ? "Tvarkykite įmonės rekvizitus, kurie naudojami sąskaitose." : "Pritaikykite programą savo darbo aplinkai."}</p></div><button class="primary-button" data-action="save-settings">Išsaugoti pakeitimus</button></div><div class="settings-layout"><nav class="settings-tabs" aria-label="Nustatymų skyriai"><button class="settings-tab ${company ? "active" : ""}" data-view="settings-company"><span>${uiIcon("building")}</span><b>Įmonė</b><small>Rekvizitai ir dokumentai</small></button><button class="settings-tab ${!company ? "active" : ""}" data-view="settings-program"><span>${uiIcon("settings")}</span><b>Programa</b><small>Kalba, tema ir duomenys</small></button><button class="settings-tab" data-view="help"><span>${uiIcon("book")}</span><b>Naudojimo vadovas</b><small>Darbo su programa instrukcija</small></button></nav><div class="settings-main">${company ? companyForm : programForm}<div class="settings-savebar"><span>Pakeitimai įsigalios išsaugojus.</span><button class="primary-button" data-action="save-settings">Išsaugoti pakeitimus</button></div></div></div>`;
@@ -1030,7 +1345,8 @@ function openNewInvoice() {
   form.addEventListener("change", updateInvoicePreview);
   form.elements.issueDate.addEventListener("change", () => {
     const dueDate = form.elements.dueDate;
-    if (dueDate.dataset.userEdited !== "true")
+    // Only a complete date moves the due date; a half-typed one would give "NaN-NaN-NaN".
+    if (dueDate.dataset.userEdited !== "true" && parsePickerValue(form.elements.issueDate.value, "date"))
       dueDate.value = addDays(form.elements.issueDate.value, Number(state.settings.paymentTermDays ?? 14));
   });
   form.elements.dueDate.addEventListener("input", () => {

@@ -84,7 +84,9 @@ body {
   border-radius: 7px;
   padding: 11px 10px;
   color: #666b76;
-  font: 500 14px inherit;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
   margin: 2px 0;
@@ -372,7 +374,9 @@ body {
   border: 0;
   background: transparent;
   color: #777c86;
-  font: 500 14px inherit;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
   border-radius: 6px;
   padding: 8px 11px;
   cursor: pointer;
@@ -390,7 +394,8 @@ body {
   border: 1px solid #e4e5e8;
   border-radius: 6px;
   background: #fff;
-  font: 14px inherit;
+  font-family: inherit;
+  font-size: 14px;
   outline: none;
 }
 .search:focus,
@@ -438,7 +443,9 @@ textarea:focus {
   border: 0;
   background: transparent;
   padding: 0;
-  font: 700 14px inherit;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
   color: #293a83;
   cursor: pointer;
 }
@@ -499,7 +506,8 @@ textarea:focus {
   color: #747985;
   border-radius: 5px;
   padding: 5px 8px;
-  font: 13px inherit;
+  font-family: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
 .tiny-button:hover {
@@ -674,7 +682,7 @@ input[name="clientName"] {
 .field select,
 .field textarea {
   width: 100%;
-  height: 36px;
+  height: 40px;
   border: 1px solid #e1e3e8;
   border-radius: 6px;
   padding: 0 10px;
@@ -762,7 +770,8 @@ input[name="clientName"] {
   border: 1px solid #e6e7ea;
   border-radius: 5px;
   padding: 0 7px;
-  font: 13px inherit;
+  font-family: inherit;
+  font-size: 13px;
   outline: none;
 }
 .remove-item {
@@ -806,7 +815,9 @@ input[name="clientName"] {
   background: transparent;
   padding: 8px 5px;
   color: #777c86;
-  font: 600 13px inherit;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
 .type-choice.active {
@@ -1251,7 +1262,7 @@ input[name="clientName"] {
 }
 .onboarding-main .field input,
 .onboarding-main .field select {
-  height: 41px;
+  height: 42px;
   font-size: 14px;
 }
 .onboarding-main .form-grid {
@@ -1502,7 +1513,7 @@ input[name="clientName"] {
   width: 100%;
 }
 .onboarding-main .custom-select-trigger {
-  height: 43px;
+  height: 42px;
   font-size: 14px;
 }
 .item-row > .custom-select {
@@ -1623,8 +1634,20 @@ input[name="clientName"] {
   min-width: 0;
 }
 .invoice-client-select > .secondary-button {
-  height: 41px;
+  height: 40px;
   white-space: nowrap;
+}
+/* The error under the client list sits below the row, so the button next to the list stays level with it. */
+.invoice-client-select .field {
+  position: relative;
+}
+.invoice-client-select .field-error {
+  position: absolute;
+  top: 100%;
+  left: 0;
+}
+.invoice-client-select:has(.field-invalid) {
+  margin-bottom: 30px;
 }
 .client-fields[hidden] {
   display: none !important;
@@ -2080,7 +2103,8 @@ html[data-theme="dark"] .field-invalid label {
   border-radius: 6px;
   background: #fff;
   color: #333844;
-  font: 14px inherit;
+  font-family: inherit;
+  font-size: 14px;
 }
 .invoice-toolbar {
   align-items: center;
@@ -2105,7 +2129,8 @@ html[data-theme="dark"] .field-invalid label {
   border-radius: 5px;
   background: transparent;
   color: #656b76;
-  font: 13px inherit;
+  font-family: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
 .page-button:hover:not(:disabled) {
@@ -2377,7 +2402,9 @@ html[data-theme="dark"] .page-button.current {
   border: 0;
   background: transparent;
   color: #a84450;
-  font: 600 12px inherit;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 .logo-remove:hover {
@@ -2613,7 +2640,9 @@ html[data-theme="dark"] .page-button.current {
   border: 0;
   background: transparent;
   color: var(--blue);
-  font: 600 12px inherit;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 .dashboard-text-link:hover {
@@ -3187,6 +3216,7 @@ html[data-theme="dark"] .dashboard-stat-icon.violet {
   gap: 14px;
 }
 .reports-grid .report-card {
+  min-width: 0;
   margin: 0;
 }
 .report-controls {
@@ -3337,4 +3367,327 @@ html[data-theme="dark"] .report-warnings {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* Date and month fields (enhanceDateInputs in app.js): a text input with a calendar button inside it. */
+.date-field {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.date-field > input {
+  padding-right: 42px !important;
+  font-variant-numeric: tabular-nums;
+}
+.date-field-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #7d8390;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.date-field-toggle:hover,
+.date-field-toggle[aria-expanded="true"] {
+  background: #f2f4fb;
+  color: #2449dc;
+}
+.date-field-toggle:focus-visible {
+  outline: 2px solid #8294ec;
+  outline-offset: 0;
+}
+.date-field-toggle svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.date-picker {
+  position: fixed;
+  z-index: 1000;
+  width: 284px;
+  padding: 10px;
+  border: 1px solid #e2e5ec;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow:
+    0 14px 40px #202b451f,
+    0 3px 8px #202b450d;
+  font-family: "DM Sans", Inter, system-ui, sans-serif;
+  animation: select-menu-in 0.12s ease-out;
+}
+.date-picker.month-mode {
+  width: 252px;
+}
+.date-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.date-picker-head strong {
+  color: #262b35;
+  font-size: 14px;
+  font-weight: 700;
+}
+.date-picker-nav {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #e6e8ee;
+  border-radius: 7px;
+  background: #fff;
+  color: #3c4250;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.date-picker-nav:hover {
+  background: #f4f6ff;
+  color: #2449dc;
+}
+.date-picker-weekdays,
+.date-picker-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+}
+.date-picker-weekdays span {
+  padding: 5px 0;
+  color: #9095a0;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+.date-picker-months {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.date-picker-days button,
+.date-picker-months button {
+  height: 34px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #303642;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.date-picker-months button {
+  height: 40px;
+}
+.date-picker-days button:hover:not(:disabled),
+.date-picker-months button:hover:not(:disabled) {
+  background: #f4f6ff;
+  color: #263d9f;
+}
+.date-picker-days button.outside {
+  color: #b3b7c0;
+}
+.date-picker-days button.today,
+.date-picker-months button.today {
+  box-shadow: inset 0 0 0 1.5px #2449dc;
+  color: #2449dc;
+  font-weight: 700;
+}
+.date-picker-days button.selected,
+.date-picker-months button.selected {
+  background: #2449dc !important;
+  color: #fff !important;
+  font-weight: 700;
+}
+.date-picker-days button:disabled,
+.date-picker-months button:disabled {
+  color: #c9ccd3;
+  cursor: not-allowed;
+}
+.date-picker-days button:focus-visible,
+.date-picker-months button:focus-visible,
+.date-picker-nav:focus-visible,
+.date-picker-today:focus-visible {
+  outline: 2px solid #8294ec;
+  outline-offset: 0;
+}
+.date-picker-foot {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid #eef0f3;
+}
+.date-picker-today {
+  padding: 6px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #2449dc;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.date-picker-today:hover:not(:disabled) {
+  background: #eef1ff;
+}
+.date-picker-today:disabled {
+  color: #b3b7c0;
+  cursor: not-allowed;
+}
+html[data-theme="dark"] .date-picker {
+  border-color: #3a4352;
+  background: #1b222d;
+}
+html[data-theme="dark"] .date-picker-head strong,
+html[data-theme="dark"] .date-picker-days button,
+html[data-theme="dark"] .date-picker-months button {
+  color: #d8dfeb;
+}
+html[data-theme="dark"] .date-picker-nav {
+  border-color: #3a4352;
+  background: #141a23;
+  color: #d8dfeb;
+}
+html[data-theme="dark"] .date-picker-nav:hover,
+html[data-theme="dark"] .date-picker-days button:hover:not(:disabled),
+html[data-theme="dark"] .date-picker-months button:hover:not(:disabled),
+html[data-theme="dark"] .date-field-toggle:hover,
+html[data-theme="dark"] .date-field-toggle[aria-expanded="true"] {
+  background: #283352;
+  color: #b5c2ff;
+}
+html[data-theme="dark"] .date-picker-days button.outside,
+html[data-theme="dark"] .date-picker-days button:disabled,
+html[data-theme="dark"] .date-picker-months button:disabled {
+  color: #5d6676;
+}
+html[data-theme="dark"] .date-picker-days button.today,
+html[data-theme="dark"] .date-picker-months button.today {
+  box-shadow: inset 0 0 0 1.5px #91a4ff;
+  color: #b5c2ff;
+}
+html[data-theme="dark"] .date-picker-days button.selected,
+html[data-theme="dark"] .date-picker-months button.selected {
+  background: #91a4ff !important;
+  color: #10141c !important;
+}
+html[data-theme="dark"] .date-picker-foot {
+  border-color: #303744;
+}
+html[data-theme="dark"] .date-picker-today {
+  color: #b5c2ff;
+}
+html[data-theme="dark"] .date-picker-today:hover:not(:disabled) {
+  background: #283352;
+}
+html[data-theme="dark"] .date-field-toggle {
+  color: #a1a8b5;
+}
+
+/* − / + around small whole-number fields (enhanceSteppers in app.js). */
+.stepper {
+  display: flex;
+  width: 100%;
+  height: 40px;
+  border: 1px solid #e1e3e8;
+  border-radius: 6px;
+  background: #fff;
+  overflow: hidden;
+}
+.stepper:focus-within {
+  border-color: #8d9bea;
+  box-shadow: 0 0 0 3px #2449dc12;
+}
+.stepper > input,
+.field .stepper > input {
+  flex: 1;
+  min-width: 0;
+  height: 100% !important;
+  border: 0 !important;
+  border-radius: 0;
+  box-shadow: none !important;
+  text-align: center;
+}
+.stepper button {
+  width: 38px;
+  border: 0;
+  background: transparent;
+  color: #5f6572;
+  font-size: 17px;
+  cursor: pointer;
+}
+.stepper button:first-child {
+  border-right: 1px solid #eceef2;
+}
+.stepper button:last-child {
+  border-left: 1px solid #eceef2;
+}
+.stepper button:hover:not(:disabled) {
+  background: #f4f6ff;
+  color: #2449dc;
+}
+.stepper button:disabled {
+  color: #c9ccd3;
+  cursor: default;
+}
+html[data-theme="dark"] .stepper {
+  border-color: #3a4352;
+  background: #141a23;
+}
+html[data-theme="dark"] .stepper button {
+  border-color: #303744;
+  color: #a1a8b5;
+}
+html[data-theme="dark"] .stepper button:hover:not(:disabled) {
+  background: #283352;
+  color: #b5c2ff;
+}
+html[data-theme="dark"] .stepper button:disabled {
+  color: #4b5463;
+}
+
+/* The browser's spinner arrows on number fields look out of place and nudge values by accident on scroll. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+/* Numbers, dates, statuses and amounts stay on one line; the client column takes the wrapping. */
+.invoice-table .date-cell,
+.invoice-table .amount-cell,
+.invoice-table .number-link,
+.invoice-table .status,
+.invoice-table .row-actions {
+  white-space: nowrap;
+}
+.invoice-table .row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@media (max-width: 1180px) {
+  .invoice-table th,
+  .invoice-table td {
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+}
+.invoice-table th {
+  white-space: nowrap;
 }

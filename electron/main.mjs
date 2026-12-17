@@ -144,6 +144,8 @@ ipcMain.handle("invoice:save-pdf", async (event, invoiceId, configuredOutputDire
   });
   try {
     await pdfWindow.loadURL(`${appOrigin}/invoice/${encodeURIComponent(invoiceId)}`);
+    // The bundled fonts load after the page; printing earlier would set the PDF in a fallback font.
+    await pdfWindow.webContents.executeJavaScript("document.fonts.ready.then(() => true)");
     const pdf = await pdfWindow.webContents.printToPDF({
       pageSize: "A4",
       preferCSSPageSize: true,
@@ -162,13 +164,14 @@ ipcMain.handle("workspace:save-pdf", async (event) => {
   const escapeHtml = (value) =>
     String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
   const formatDate = (value) => (value ? new Date(`${value}T00:00:00`).toLocaleDateString("lt-LT") : "");
+  const statusNames = { issued: "Laukia apmokėjimo", paid: "Apmokėta", cancelled: "Atšaukta" };
   const formatMoney = (value) => `${Number(value || 0).toLocaleString("lt-LT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
   const invoices = Array.isArray(workspace.invoices) ? workspace.invoices : [];
   const clients = Array.isArray(workspace.clients) ? workspace.clients : [];
   const invoiceRows = invoices
     .map(
       (invoice) =>
-        `<tr><td>${escapeHtml(invoice.number)}</td><td>${escapeHtml(invoice.client?.name)}</td><td>${escapeHtml(formatDate(invoice.issueDate))}</td><td>${escapeHtml(formatDate(invoice.dueDate))}</td><td>${escapeHtml(invoice.status)}</td><td class="amount">${escapeHtml(formatMoney(invoice.total))}</td></tr>`,
+        `<tr><td>${escapeHtml(invoice.number)}</td><td>${escapeHtml(invoice.client?.name)}</td><td>${escapeHtml(formatDate(invoice.issueDate))}</td><td>${escapeHtml(formatDate(invoice.dueDate))}</td><td>${escapeHtml(statusNames[invoice.status] || invoice.status)}</td><td class="amount">${escapeHtml(formatMoney(invoice.total))}</td></tr>`,
     )
     .join("");
   const clientRows = clients

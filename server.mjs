@@ -57,6 +57,21 @@ const STATIC_FILES = {
   "/styles.css": "styles.css",
   "/responsive.css": "responsive.css",
   "/invoice.css": "invoice.css",
+  "/fonts.css": "fonts.css",
+  "/fonts/dm-sans-latin-ext.woff2": "fonts/dm-sans-latin-ext.woff2",
+  "/fonts/dm-sans-latin.woff2": "fonts/dm-sans-latin.woff2",
+  "/fonts/inter-latin-400.woff2": "fonts/inter-latin-400.woff2",
+  "/fonts/inter-latin-500.woff2": "fonts/inter-latin-500.woff2",
+  "/fonts/inter-latin-600.woff2": "fonts/inter-latin-600.woff2",
+  "/fonts/inter-latin-700.woff2": "fonts/inter-latin-700.woff2",
+  "/fonts/inter-latin-800.woff2": "fonts/inter-latin-800.woff2",
+  "/fonts/inter-latin-ext-400.woff2": "fonts/inter-latin-ext-400.woff2",
+  "/fonts/inter-latin-ext-500.woff2": "fonts/inter-latin-ext-500.woff2",
+  "/fonts/inter-latin-ext-600.woff2": "fonts/inter-latin-ext-600.woff2",
+  "/fonts/inter-latin-ext-700.woff2": "fonts/inter-latin-ext-700.woff2",
+  "/fonts/inter-latin-ext-800.woff2": "fonts/inter-latin-ext-800.woff2",
+  "/fonts/manrope-latin-ext.woff2": "fonts/manrope-latin-ext.woff2",
+  "/fonts/manrope-latin.woff2": "fonts/manrope-latin.woff2",
   "/invoice.js": "invoice.js",
   "/favicon.svg": "favicon.svg",
   "/saskaitago-icon.svg": "saskaitago-icon.svg",
@@ -68,6 +83,7 @@ const CONTENT_TYPES = {
   ".js": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".woff2": "font/woff2",
 };
 
 const initialData = () => ({
@@ -617,6 +633,7 @@ async function printInvoice(res, id) {
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(invoice.number)} · SaskaitaGO</title>
+<link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/invoice.css">
 <script src="/invoice.js" defer></script>
 </head>

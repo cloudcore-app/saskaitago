@@ -468,6 +468,116 @@
     ],
     ["Prekių eksportas už ES ribų (PVMĮ 41 str.)", "Export of goods outside the EU (VAT Law art. 41)"],
     ["Kiti 0 % tarifo sandoriai (PVMĮ 42–48, 51–53 str.)", "Other 0 % supplies (VAT Law art. 42–48, 51–53)"],
+    // Settings, guide, labels and controls added in the 2026-12 audit.
+    ["＋ Nauja sąskaita", "＋ New invoice"],
+    ["＋ Kurti pirmą sąskaitą", "＋ Create your first invoice"],
+    ["＋ Pridėti klientą", "＋ Add client"],
+    ["Pagal paiešką klientų nerasta.", "No clients match your search."],
+    ["SaskaitaGO · PRADĖKIME", "SaskaitaGO · LET'S BEGIN"],
+    ["Pavardė *", "Last name *"],
+    ["Įmonės kodas *", "Company code *"],
+    ["Įmonės profilis", "Company profile"],
+    ["Ši informacija rodoma jūsų išrašomuose dokumentuose.", "This information appears on the documents you issue."],
+    ["Visa ši informacija bus įtraukta į sąskaitas.", "All of this is printed on your invoices."],
+    ["Gavėjas", "Payee"],
+    [
+      "Mokėjimo paskirtis sąskaitoje sudaroma automatiškai pagal jos numerį.",
+      "The payment reference on an invoice is made from its number automatically.",
+    ],
+    ["Numatytosios sąskaitų reikšmės ir prekės ženklas.", "Invoice defaults and branding."],
+    ["Sąskaitų serijos prefiksas", "Invoice series prefix"],
+    ["Apmokėjimo terminas (dienomis)", "Payment term (days)"],
+    ["Automatiškai siūlomas terminas naujoms sąskaitoms.", "Suggested automatically for new invoices."],
+    ["Pašalinti logotipą", "Remove logo"],
+    [
+      "Atsisiųskite įmonės nustatymus, klientus ir sąskaitas į JSON, Excel arba PDF failą. JSON kopiją galima atkurti per „Importuoti JSON“.",
+      "Download your company settings, clients and invoices as a JSON, Excel or PDF file. A JSON copy can be restored with “Import JSON”.",
+    ],
+    ["SASKAITAGO · KONFIGŪRACIJA", "SASKAITAGO · CONFIGURATION"],
+    ["PRADŽIA", "GETTING STARTED"],
+    [
+      "Programa padeda tvarkyti klientus, rengti pardavimo dokumentus ir sekti jų apmokėjimą. Duomenys saugomi šio kompiuterio darbo vietoje.",
+      "The app helps you manage clients, prepare sales documents and track their payment. Your data is kept in the workspace on this computer.",
+    ],
+    ["Įveskite įmonės duomenis", "Enter your company details"],
+    [
+      "Nustatymų skiltyje „Įmonė“ įrašykite pavadinimą, registracijos duomenis ir banko rekvizitus. Jie bus naudojami dokumentuose.",
+      "In Settings → “Company”, enter the name, registration details and bank details. They are used on your documents.",
+    ],
+    ["Sukurkite klientą", "Create a client"],
+    [
+      "Atidarykite „Klientai“ ir pasirinkite „Pridėti klientą“. Išsaugoti klientai bus pasiekiami kuriant sąskaitą.",
+      "Open “Clients” and choose “Add client”. Saved clients are ready to pick when you create an invoice.",
+    ],
+    ["Išrašykite dokumentą", "Issue a document"],
+    [
+      "Sąskaitose pasirinkite „Nauja sąskaita“, nurodykite klientą, datas ir eilutes. Sistema apskaičiuos sumas pagal pasirinktus PVM tarifus.",
+      "In “Invoices”, choose “New invoice” and enter the client, dates and lines. The totals are calculated from the VAT rates you choose.",
+    ],
+    ["Sekite apmokėjimą", "Track payments"],
+    [
+      "Sąskaitų sąraše filtruokite dokumentus pagal būseną. Gavę apmokėjimą pažymėkite sąskaitą kaip apmokėtą.",
+      "Filter the invoice list by status. When a payment arrives, mark the invoice as paid.",
+    ],
+    ["Dokumentų tipai", "Document types"],
+    [
+      "Išankstinė sąskaita skirta avansui, PVM sąskaita faktūra – pardavimui, o kreditinė sąskaita susiejama su anksčiau išrašytu dokumentu.",
+      "A pro forma invoice is for an advance payment, a VAT invoice is for a sale, and a credit note is linked to a document issued earlier.",
+    ],
+    ["Prieš pradedant", "Before you start"],
+    [
+      "Patikrinkite pirkėjo duomenis, datas, PVM taikymą ir mokėjimo informaciją. Teisingą mokestinį režimą įvertinkite pagal savo sandorį.",
+      "Check the buyer's details, dates, VAT treatment and payment information. Make sure the tax treatment is right for your transaction.",
+    ],
+    ["Atidaryti įmonės nustatymus", "Open company settings"],
+    ["＋ Pridėti eilutę", "＋ Add line"],
+    ["Pajamos pagal mėnesius", "Income by month"],
+    ["Puslapių navigacija", "Pagination"],
+    ["Pažymos numeris", "Certificate number"],
+    ["Įkelti įmonės logotipą", "Upload company logo"],
+    ["Nustatymų skyriai", "Settings sections"],
+    ["Pašalinti", "Remove"],
+    ["Sąskaitos tipas", "Invoice type"],
+    ["Šiandien", "Today"],
+    ["Šis mėnuo", "This month"],
+    ["Pasirinkti datą", "Choose a date"],
+    ["Pasirinkti mėnesį", "Choose a month"],
+    ["Mažinti", "Decrease"],
+    ["Didinti", "Increase"],
+    ["Pasirinkite PNG, JPG, WEBP arba SVG vaizdą", "Choose a PNG, JPG, WEBP or SVG image"],
+    ["Nutempkite logotipą čia", "Drop your logo here"],
+    ["arba pasirinkite failą iš savo įrenginio", "or choose a file from your device"],
+    ["Pasirinkti failą", "Choose file"],
+    [
+      "PDF aplankas pasirinktas ir išsaugotas. Nauji PDF bus kuriami šiame aplanke.",
+      "PDF folder selected and saved. New PDFs will be created in this folder.",
+    ],
+    ["Klientas ištrintas", "Client deleted"],
+    ["Nustatymai išsaugoti", "Settings saved"],
+    ["SaskaitaGO pradžia", "SaskaitaGO home"],
+    [
+      "i.SAF failui reikia asmens kodo. Įrašykite jį įmonės nustatymuose.",
+      "The i.SAF file needs your personal code. Enter it in the company settings.",
+    ],
+    [
+      "i.SAF failui reikia įmonės kodo. Įrašykite jį įmonės nustatymuose.",
+      "The i.SAF file needs the company code. Enter it in the company settings.",
+    ],
+    ["Užklausa turi būti JSON formato", "The request must be in JSON format"],
+    ["Užklausa per didelė", "The request is too large"],
+    ["Logotipas turi būti PNG, JPG, WEBP arba SVG vaizdas iki 140 KB", "The logo must be a PNG, JPG, WEBP or SVG image up to 140 KB"],
+    ["Kreditinei sąskaitai pasirinkite galiojančią PVM sąskaitą", "Choose a valid VAT invoice for the credit note"],
+    ["Pasirinkta išankstinė sąskaita nerasta arba atšaukta", "The selected pro forma invoice was not found or is cancelled"],
+    ["Failas nėra SaskaitaGO eksportas", "The file is not a SaskaitaGO export"],
+    ["Faile trūksta nustatymų, klientų arba sąskaitų", "The file is missing settings, clients or invoices"],
+    ["Faile yra klientas be pavadinimo", "The file has a client without a name"],
+    ["Atšauktos sąskaitos būsenos keisti negalima", "The status of a cancelled invoice cannot be changed"],
+    ["i.SAF laikotarpis negali prasidėti anksčiau nei 2016-07-01", "The i.SAF period cannot start before 2016-07-01"],
+    ["Neteisingas JSON", "Invalid JSON"],
+    ["Neteisingas laikotarpis", "Invalid period"],
+    ["Neteisingi metai", "Invalid year"],
+    ["Tvarkykite įmonės rekvizitus, kurie naudojami sąskaitose.", "Manage the company details used on your invoices."],
+    ["Išankstinėms ir kreditinėms naudojamos IS ir KR serijos.", "Pro forma invoices and credit notes use the IS and KR series."],
   ];
   // One pass, longest phrase first: a phrase is replaced only where it is not part of a longer word
   // ("Logo" must not turn "Logotipas" into "Logotipastipas"), and replaced text is never translated again
@@ -493,7 +603,10 @@
       const translated = convert(node.nodeValue);
       if (translated !== node.nodeValue) node.nodeValue = translated;
     }
-    root.querySelectorAll?.("[placeholder],[aria-label],[title]").forEach((el) => {
+    // The root itself too: a chart or button added on its own carries its label on the added element.
+    const labelled = [...(root.querySelectorAll?.("[placeholder],[aria-label],[title]") ?? [])];
+    if (root.matches?.("[placeholder],[aria-label],[title]")) labelled.push(root);
+    labelled.forEach((el) => {
       for (const attr of ["placeholder", "aria-label", "title"])
         if (el.hasAttribute(attr)) el.setAttribute(attr, convert(el.getAttribute(attr)));
     });
